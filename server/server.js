@@ -16,7 +16,7 @@ const OWNERS = ['Joshua', 'Lorenzo'];
 const VERHUIS_DAGEN = ['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-05', 'na'];
 const VERHUIS_START = [
   ['Regelen', 'Verhuisdozen, tape, markers, bubbeltjesplastic en vuilniszakken halen', '', '2026-11-27'],
-  ['Regelen', 'Helpers dinsdag bevestigen en tijden en adressen doorgeven (Judite, Alex, Sabine, Robin, Anja, Arnold, Richard, Samantha)', '', '2026-11-27'],
+  ['Regelen', 'Helpers dinsdag bevestigen en tijden en adressen doorgeven (Judite, Alex, Sabine, Robin, Richard, Samantha)', '', '2026-11-27'],
   ['Regelen', 'Slaapplek voor vader klaarmaken (komt ma 18:00, blijft slapen)', '', '2026-11-30'],
   ['Regelen', 'Avondeten maandag (4 personen, met vader)', '', '2026-11-30'],
   ['Regelen', 'Boodschappen voor dinsdag: koffie, thee, frisdrank, water en lunch voor ±12 personen', '', '2026-11-30'],
@@ -951,6 +951,11 @@ http.createServer(async (req, res) => {
           const N = [{"k": "Aanhanger", "t": "Maandagavond: alles ingepakt en in de aanhanger, dinsdag alleen nog de laatste dingen", "w": "Samen", "d": "2026-11-30"}, {"k": "Regelen", "t": "Onze kleine aanhanger klaarzetten voor dinsdagochtend", "w": "", "d": "2026-11-30"}, {"k": "Regelen", "t": "Afspreken welke helpers dinsdag met de auto komen (laatste spullen)", "w": "", "d": "2026-11-27"}];
           N.forEach((n, i) => { if (!v.taken.some(x => x.t === n.t)) v.taken.push({ id: 'f' + i, ...n, klaar: 0, door: '', op: 0 }); });
           v.dagen = 7; kvPut('verhuis', v);
+        }
+        if (v.dagen === 7) {
+          // Versie 8: Anja en Arnold komen dinsdag niet.
+          for (const x of v.taken) x.t = x.t.replace(', Anja, Arnold', '');
+          v.dagen = 8; kvPut('verhuis', v);
         }
         return v;
       };
