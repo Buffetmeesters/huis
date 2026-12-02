@@ -619,6 +619,8 @@ const geoCfg = () => kvGet('geo') || {};
 const normIp = ip => { ip = String(ip || '').replace(/^::ffff:/, ''); return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip; };
 const geoOk = new Map();
 const distM = (a, b, c, d) => { const R = 6371000, r = x => x * Math.PI / 180, dl = r(c - a), dn = r(d - b), h = Math.sin(dl / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+// Komt het verzoek van het thuisnetwerk (een van de IP's bij Alleen thuis)?
+function thuisNet(req) { const ips = geoCfg().ips || []; const ipn = normIp(req.headers['cf-connecting-ip'] || req.socket.remoteAddress); return ips.some(x => x.ip === ipn); }
 function isAway(req, s) {
   if (!s || s.role !== 'guest') return false;
   const cfg = geoCfg(); if (!cfg.on || !((cfg.ips || []).length || cfg.lat != null)) return false;
@@ -791,15 +793,18 @@ http.createServer(async (req, res) => {
       return json(res, 404, { error: 'Onbekend' });
     }
     if (p.startsWith('/api/camera')) {
-      // Camera's uit Home Assistant (bijv. Tuya): alleen eigenaren, nooit gasten. Beelden lopen via deze server, het HA-token blijft hier.
-      const s = session(req); if (!s || s.role !== 'owner') return json(res, 403, { error: 'Alleen voor eigenaren' });
+      // Camera's uit Home Assistant (bijv. Tuya). Eigenaren altijd; sinds 3 december (keuze Joshua) ook iedereen die thuis is:
+      // gasten en tablets alleen vanaf het thuisnetwerk (Admin, Alleen thuis, "Dit netwerk is thuis"), nooit van buiten de deur.
+      // Beelden lopen via deze server, het HA-token blijft hier.
+      const s = session(req);
+      if (!s || !(s.role === 'owner' || (s.role === 'guest' && thuisNet(req)))) return json(res, 403, { error: 'Camera’s zijn alleen thuis te zien' });
       const cfg = haCfg(); if (!cfg) return json(res, 503, { error: 'Home Assistant is niet gekoppeld' });
       if (p === '/api/camera') {
         try {
           const all = await haCall(cfg, '/api/states');
           const cams = all.filter(e => e.entity_id.startsWith('camera.')).map(e => ({ id: e.entity_id, naam: e.attributes.friendly_name || e.entity_id, staat: e.state }));
           // Hulp bij zoeken: entiteiten die op een camera lijken maar geen camera-entiteit zijn (bijv. een Tuya-camera die alleen schakelaars heeft)
-          const lijkt = cams.length ? [] : all.filter(e => !e.entity_id.startsWith('camera.') && /cam|camera|ipc|beveilig/i.test(e.entity_id + ' ' + (e.attributes.friendly_name || ''))).slice(0, 15).map(e => ({ id: e.entity_id, naam: e.attributes.friendly_name || e.entity_id }));
+          const lijkt = cams.length || s.role !== 'owner' ? [] : all.filter(e => !e.entity_id.startsWith('camera.') && /cam|camera|ipc|beveilig/i.test(e.entity_id + ' ' + (e.attributes.friendly_name || ''))).slice(0, 15).map(e => ({ id: e.entity_id, naam: e.attributes.friendly_name || e.entity_id }));
           return json(res, 200, { cams, lijkt });
         } catch (e) { return json(res, 502, { error: haErr(e) }); }
       }

@@ -15,6 +15,7 @@ Verhuizing naar Frans Staelstraat 29, 5281 CW Boxtel op 1 december 2026: alle IP
 - Nooit sleutels of wachtwoorden in de chat laten typen. De Anthropic-sleutel gaat alleen in Admin, AI-assistent.
 - Alleen Joshua logt in als Admin. Gasten kunnen op "alleen thuis" staan (Dennis niet).
 - De AI-assistent "Fixie" mag het Huishoudboekje alleen voor Joshua en Lorenzo lezen (niet het Admin-account, niet gasten). Geheugen weigert gevoelige woorden.
+- Camera's (keuze Joshua 3 december): op elke verdiepingspagina en tablet (`floorCams()` in index.html) voor iedereen die **thuis** is. Server: eigenaren altijd, gasten/tablets alleen vanaf het thuisnetwerk (`thuisNet()`: IP staat bij Admin, Alleen thuis, "Dit netwerk is thuis"). Nooit van buiten de deur voor gasten. Na een nieuw thuis-IP (verhuizing, Delta) daar opnieuw "Dit netwerk is thuis" drukken.
 - Back-ups bevatten wachtwoorden en sleutels. Bonnetjes staan in `data/huis.db`, niet in Nextcloud.
 
 ## Belangrijke onderdelen in server.js
