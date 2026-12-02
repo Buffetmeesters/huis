@@ -663,8 +663,10 @@ function floorsPage(){const fls=FL.map((n,f)=>({n,f,rs:rl().filter(r=>r.f===f&&(
 function floorPage(f){const rs=rl().filter(r=>r.f===f&&(S.role==='owner'||can('licht',r.id))),kb=KIOSK!=null,lit=rs.some(r=>r.lights.some(l=>l.on));
  return (kb?skyHTML():`<button class="back" data-act="goback">‹ Huis</button><h2 style="margin-top:6px">${esc(FL[f]||'')}</h2>`)+(S.role==='owner'&&lit||kb&&lit?`<div class="alloff"><button class="btn alt" data-act="flalloff" data-f="${f}">Alle lampen op deze verdieping uit</button></div>`:'')+`<div class="ftgrid">`+rs.map(r=>{const n=r.lights.filter(l=>l.on).length,t=r.ce&&r.c&&r.c.cur!=null;
   return `<button class="rt ${n?'on':''}" data-act="gort" data-r="${r.id}"><span class="ico">${svgI(roomIco(r))}</span><span class="ftn">${esc(r.name)}</span><span class="state">${r.lights.length?(n?n+' van '+r.lights.length+' aan':'Alles uit'):'Geen lampen'}${t?' · '+String(r.c.cur).replace('.',',')+'°':''}</span></button>`}).join('')+`</div>`+floorCams()}
-// Camera's op elke verdieping (keuze Joshua 3 december): voor iedereen die thuis is. De server geeft 403 buiten het thuisnetwerk; dan blijft dit blok weg.
+// Camera's op elke verdieping (keuze Joshua 3 december): alleen op de tablets (kiosk) en voor Joshua en Lorenzo.
+// De server controleert zelf (tablet + thuisnetwerk); bij 403 blijft dit blok weg.
 function floorCams(){
+ if(KIOSK==null&&S.role!=='owner')return '';
  if(!S.fcam){S.fcam={l:1};fetch('/api/camera').then(r=>r.ok?r.json():{cams:[]}).then(j=>{S.fcam={cams:j.cams||[]};if(S.view==='home')render()}).catch(()=>{S.fcam={cams:[]}});setTimeout(()=>{S.fcam=null},5*60e3)}
  const cs=(S.fcam.cams||[]);if(!cs.length)return '';
  return `<h2 style="margin-top:18px">Camera’s</h2><div class="grid">`+cs.map(c=>`<div class="card camc"><div class="row"><div class="name">${esc(c.naam)}</div><span class="state">${c.staat==='unavailable'?'offline':''}</span></div><button class="camb" data-act="camlive" data-e="${esc(c.id)}" data-n="${esc(c.naam)}" aria-label="Live beeld ${esc(c.naam)}"><img class="camimg" data-e="${esc(c.id)}" src="${camSrc(c.id)}" alt="Camerabeeld ${esc(c.naam)}" onerror="this.style.opacity=.25"></button></div>`).join('')+`</div>`}
@@ -1037,7 +1039,7 @@ function dialHTML(r){const c=cc(r),mn=15,mx=28,f=(c.set-mn)/(mx-mn);let t='';
  const nu=String(curT(r)).replace('.',',');
  return `<div class="dial"><button class="btn alt rd" data-act="tm" aria-label="Temperatuur lager">−</button><svg viewBox="0 0 220 220" role="img" aria-label="Ingesteld op ${c.set} graden, nu ${nu} graden">${t}<circle cx="110" cy="110" r="72" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.12)"/><text x="110" y="108" text-anchor="middle" class="dl">${c.set}°C</text><text x="110" y="130" text-anchor="middle" class="ds">nu ${nu}°</text><text x="48" y="200" text-anchor="middle" class="dm">${mn}°</text><text x="172" y="200" text-anchor="middle" class="dm">${mx}°</text></svg><button class="btn alt rd" data-act="tp" aria-label="Temperatuur hoger">+</button></div>`}
 const KIOSK=(()=>{const m=location.search.match(/[?&]verdieping=(\d)/);return m&&FL[+m[1]]?+m[1]:null})();
-if(KIOSK!=null)document.body.classList.add('kiosk');
+if(KIOSK!=null){document.body.classList.add('kiosk');try{document.cookie='kiosk=1; Path=/; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'')}catch(e){}}
 try{const n=JSON.parse(sessionStorage.getItem('huis.nav')||'null');if(n&&typeof n.v==='string'&&(VIEWS[n.v]||n.v==='home')&&KIOSK==null){S.view=n.v;S.fl=typeof n.fl==='number'?n.fl:S.fl;S.rm=n.rm||S.rm}}catch(e){}
 function render(){if(S.role==='owner'&&!GUEST&&S.bank===undefined&&!S.bkL){S.bkL=1;fetch('/api/bank/status').then(r=>r.ok?r.json():null).then(j=>{S.bank=j;render()}).catch(()=>{S.bank=null})}
 

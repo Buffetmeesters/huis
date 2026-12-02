@@ -793,11 +793,13 @@ http.createServer(async (req, res) => {
       return json(res, 404, { error: 'Onbekend' });
     }
     if (p.startsWith('/api/camera')) {
-      // Camera's uit Home Assistant (bijv. Tuya). Eigenaren altijd; sinds 3 december (keuze Joshua) ook iedereen die thuis is:
-      // gasten en tablets alleen vanaf het thuisnetwerk (Admin, Alleen thuis, "Dit netwerk is thuis"), nooit van buiten de deur.
+      // Camera's uit Home Assistant (bijv. Tuya). Eigenaren altijd; sinds 3 december (keuze Joshua) ook de tablets in huis:
+      // een tablet (pagina ?verdieping=…, cookie kiosk=1) met een gastaccount mag alleen vanaf het thuisnetwerk
+      // (Admin, Alleen thuis, "Dit netwerk is thuis"). Gasten en Dennis op hun eigen telefoon zien geen camera's.
       // Beelden lopen via deze server, het HA-token blijft hier.
       const s = session(req);
-      if (!s || !(s.role === 'owner' || (s.role === 'guest' && thuisNet(req)))) return json(res, 403, { error: 'Camera’s zijn alleen thuis te zien' });
+      const tablet = /(?:^|;\s*)kiosk=1(?:;|$)/.test(req.headers.cookie || '');
+      if (!s || !(s.role === 'owner' || (s.role === 'guest' && tablet && thuisNet(req)))) return json(res, 403, { error: 'Camera’s zijn alleen op de tablets thuis te zien' });
       const cfg = haCfg(); if (!cfg) return json(res, 503, { error: 'Home Assistant is niet gekoppeld' });
       if (p === '/api/camera') {
         try {
