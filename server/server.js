@@ -633,7 +633,8 @@ function isAway(req, s) {
 function startSession(req, res, role, ref) {
   q.purge.run(Date.now());
   const sid = crypto.randomBytes(32).toString('hex');
-  const days = role === 'owner' ? SESSION_DAYS_OWNER : SESSION_DAYS_GUEST;
+  const tg = role === 'guest' ? findGuest(ref) : null;   // tablet-account (Familie & Gasten): blijft een jaar ingelogd
+  const days = role === 'owner' || (tg && tg.tablet) ? SESSION_DAYS_OWNER : SESSION_DAYS_GUEST;
   q.addSess.run(sha(sid), role, ref, Date.now() + days * 864e5, String(req.headers['user-agent'] || '').slice(0, 300), Date.now(), Date.now());
   const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${days * 86400}${secure}`);
@@ -799,7 +800,8 @@ http.createServer(async (req, res) => {
       // Beelden lopen via deze server, het HA-token blijft hier.
       const s = session(req);
       const tablet = /(?:^|;\s*)kiosk=1(?:;|$)/.test(req.headers.cookie || '');
-      if (!s || !(s.role === 'owner' || (s.role === 'guest' && tablet && thuisNet(req)))) return json(res, 403, { error: 'Camera’s zijn alleen op de tablets thuis te zien' });
+      const tabAcc = s && s.role === 'guest' && (findGuest(s.ref) || {}).tablet;
+      if (!s || !(s.role === 'owner' || (s.role === 'guest' && (tablet || tabAcc) && thuisNet(req)))) return json(res, 403, { error: 'Camera’s zijn alleen op de tablets thuis te zien' });
       const cfg = haCfg(); if (!cfg) return json(res, 503, { error: 'Home Assistant is niet gekoppeld' });
       if (p === '/api/camera') {
         try {
