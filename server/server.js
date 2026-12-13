@@ -1244,17 +1244,19 @@ http.createServer(async (req, res) => {
           if (req.method === 'PUT') {
             const b = JSON.parse(await body(req)), items = [];
             for (const it of (Array.isArray(b.items) ? b.items.slice(0, 40) : [])) if (it && /^switch\.[\w]+$/.test(it.e) && !items.some(x => x.e === it.e)) items.push({ e: it.e, n: String(it.n || '').trim().slice(0, 40) });
-            kvPut('kerst', { items });
-            return json(res, 200, { ok: true, items });
+            const aan = b.aan !== false;
+            kvPut('kerst', { aan, items });
+            return json(res, 200, { ok: true, aan, items });
           }
-          if (!cfg) return json(res, 200, { items: kc.items, kandidaten: [] });
+          if (!cfg) return json(res, 200, { aan: kc.aan !== false, items: kc.items, kandidaten: [] });
           const all = await haCall(cfg, '/api/states');
           const kandidaten = all.filter(e => e.entity_id.startsWith('switch.')).map(e => ({ id: e.entity_id, naam: (e.attributes || {}).friendly_name || e.entity_id, staat: e.state })).sort((a, b) => a.naam.localeCompare(b.naam));
-          return json(res, 200, { items: kc.items, kandidaten });
+          return json(res, 200, { aan: kc.aan !== false, items: kc.items, kandidaten });
         }
         const mag = s.role === 'owner' || (() => { const g = findGuest(s.ref); return !!(g && !expired(g) && (g.tablet || Object.values(g.rp || {}).some(x => x && x.licht))); })();
         if (!mag) return json(res, 403, { error: 'Geen toegang tot de kerstverlichting' });
-        if (!cfg || !kc.items.length) return json(res, 200, { items: [] });
+        // Uit in Admin (buiten de kerstperiode): geen tegel en Fixie kan niets schakelen.
+        if (!cfg || !kc.items.length || kc.aan === false) return req.method === 'POST' ? json(res, 409, { error: 'De kerstverlichting staat uit in Admin.' }) : json(res, 200, { items: [] });
         if (req.method === 'POST') {
           const b = JSON.parse(await body(req));
           const doel = b.e ? kc.items.filter(x => x.e === b.e) : kc.items;

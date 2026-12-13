@@ -75,7 +75,7 @@ Joshua wil al zijn eigen domeinen uit de hostingpakketten halen en zelf hosten (
 - Jaarlijkse herinnering: juli 2027 (daarna elke juli).
 
 ## Kerstverlichting (13 december 2026)
-- Tuya-stekkers met kerstverlichting als één groep: Admin, Kerstverlichting (kv `kerst`, alleen `switch.*`, de Hue-stekker van de tuin hoort er niet bij), routes `/api/admin/kerst` en `/api/kerst` (GET/POST {e?, on}). Kaart Kerst op de pagina Huis en op de tablets (`kerstHTML()` in index.html); eigenaren en gasten met lamprechten (ook tablets). Fixie: `zet_kerst` (direct). Getest met nagebootste HA; Joshua moet nog `git pull` + bouwen en in Admin de stekkers kiezen.
+- Tuya-stekkers met kerstverlichting als één groep: Admin, Kerstverlichting (kv `kerst`, alleen `switch.*`, de Hue-stekker van de tuin hoort er niet bij), routes `/api/admin/kerst` en `/api/kerst` (GET/POST {e?, on}). Kaart Kerst op de pagina Huis en op de tablets (`kerstHTML()` in index.html); eigenaren en gasten met lamprechten (ook tablets). Fixie: `zet_kerst` (direct). Tegel aan/uit in Admin, Kerstverlichting (kv `kerst.aan`; uit = geen tegel, Fixie geweigerd, stekkers blijven bewaard voor volgend jaar). Getest met nagebootste HA; Joshua moet nog `git pull` + bouwen en in Admin de stekkers kiezen.
 - Stand 13 december: alle ruimtes klaar; alleen nog 2 camera's ophangen. Huis-project ligt stil tot eind december (keuze Joshua).
 
 ## Afspraken bij wijzigingen
