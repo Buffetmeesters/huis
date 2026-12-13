@@ -113,6 +113,14 @@ li span:last-child{color:var(--mute);white-space:nowrap}
    <div id="fform"></div>
   </div>
 
+  <div class="card" data-g="a">
+   <h2>Kerstverlichting</h2>
+   <p>Kies de stekkers (bijvoorbeeld van Tuya) met kerstverlichting. Op het dashboard en de tablets komt dan een kaart Kerst om ze samen of los aan en uit te zetten, en Fixie kan ze bedienen. De Hue-stekker van de tuin hoort hier niet bij.</p>
+   <button id="kload">Stekkers ophalen</button>
+   <p id="kmsg" role="status"></p>
+   <div id="kform"></div>
+  </div>
+
   <div class="card" data-g="k">
    <h2>Sensoren (Hue-beweging)</h2>
    <p>Haalt alle bewegings-, temperatuur-, licht- en batterijsensoren op zoals Home Assistant ze nu doorgeeft. Kies per ruimte de bewegingssensor; temperatuur, licht en batterij van hetzelfde apparaat worden automatisch erbij gezocht.</p>
@@ -319,6 +327,15 @@ const ebgo=bank=>async()=>{say('#ebmsg','Bezig…');const r=await api('POST','/a
 $('#ebgo').onclick=ebgo('rabo');$('#ebing').onclick=ebgo('ing');
 const ebun=(bank,n)=>async()=>{if(!confirm(n+' ontkoppelen? Nieuwe boekingen komen dan niet meer binnen.'))return;await api('POST','/api/bank/unlink',{bank});ebload()};
 $('#ebun').onclick=ebun('rabo','Rabobank');$('#ebuning').onclick=ebun('ing','ING');
+let KD=null;
+async function kload(){say('#kmsg','Ophalen…');const r=await api('GET','/api/admin/kerst');if(!r.ok)return say('#kmsg',r.j.error||'Mislukt','err');KD=r.j;
+ const sel=new Map(KD.items.map(x=>[x.e,x.n]));
+ say('#kmsg',KD.kandidaten.length+' schakelaars gevonden. Vink de kerststekkers aan; een eigen naam is optioneel.','ok');
+ $('#kform').innerHTML=KD.kandidaten.map(x=>`<label style="display:flex;gap:10px;align-items:center;margin:6px 0;font-weight:400"><input type="checkbox" class="kk" value="${esc(x.id)}" ${sel.has(x.id)?'checked':''} style="width:auto"><span style="flex:1">${esc(x.naam)}<br><small style="color:var(--mute)">${esc(x.id)} · ${esc(x.staat)}</small></span><input class="kn" data-e="${esc(x.id)}" placeholder="Naam op het dashboard" value="${esc(sel.get(x.id)||'')}" style="max-width:200px"></label>`).join('')+'<button id="ksave">Opslaan</button>'}
+$('#kload').onclick=kload;
+$('#kform').onclick=async e=>{if(e.target.id!=='ksave')return;
+ const items=[...document.querySelectorAll('.kk:checked')].map(x=>({e:x.value,n:(document.querySelector('.kn[data-e="'+x.value+'"]')||{}).value||''}));
+ const r=await api('PUT','/api/admin/kerst',{items});say('#kmsg',r.ok?items.length+' stekkers opgeslagen als kerstverlichting.':(r.j.error||'Mislukt'),r.ok?'ok':'err')};
 async function fxload(){const r=await api('GET','/api/admin/fx');if(!r.ok)return;$('#fxw').checked=r.j.weer!==false;$('#fxs').checked=r.j.seizoen!==false;$('#fxf').checked=r.j.feest!==false}
 $('#fxsave').onclick=async()=>{const r=await api('PUT','/api/admin/fx',{weer:$('#fxw').checked,seizoen:$('#fxs').checked,feest:$('#fxf').checked});say('#fxmsg',r.ok?'Opgeslagen. Schermen nemen het bij de volgende keer verversen over.':'Mislukt',r.ok?'ok':'err')};
 async function bkload(){const r=await api('GET','/api/admin/status');if(!r.ok)return;const j=r.j,gb=b=>(b/1073741824).toFixed(0)+' GB',dt=t=>new Date(t).toLocaleString('nl-NL',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});

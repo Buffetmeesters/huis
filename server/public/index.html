@@ -659,10 +659,16 @@ function floorsPage(){const fls=FL.map((n,f)=>({n,f,rs:rl().filter(r=>r.f===f&&(
  const extra=S.role==='owner'?'':'';
  const fh=`<h2>Verdiepingen</h2><div class="ftgrid">`+fls.map(x=>{const ls=x.rs.flatMap(r=>r.lights),aan=ls.filter(l=>l.on).length,t=x.rs.filter(r=>r.ce&&r.c&&r.c.cur!=null);
   return `<button class="ft ${aan?'on':''}" data-act="gofl" data-f="${x.f}"><span class="ico">${svgI(x.f===0?RI.huis:RI.trap)}</span><span class="ftn">${esc(x.n)}</span><span class="state">${x.rs.length} ${x.rs.length===1?'ruimte':'ruimtes'}${ls.length?' · '+aan+' '+(aan===1?'lamp':'lampen')+' aan':''}${t.length?' · '+String((t.reduce((a,r)=>a+r.c.cur,0)/t.length).toFixed(1)).replace('.',',')+'°':''}</span></button>`}).join('')+`</div>`;
- return S.role==='owner'?skyHTML()+fh+huisTiles():gastTiles(fh,skyHTML((()=>{const a=houseTemps().avg,w=S.wx;return (a!=null?`<span>${fT(a)} binnen</span>`:'')+(w&&w!=='err'?`<span>${Math.round(w.current.temperature_2m)}° buiten</span>`:'')})()).replace('class="sky"','class="sky sm"'))}
+ return S.role==='owner'?skyHTML()+fh+kerstHTML()+huisTiles():gastTiles(fh+kerstHTML(),skyHTML((()=>{const a=houseTemps().avg,w=S.wx;return (a!=null?`<span>${fT(a)} binnen</span>`:'')+(w&&w!=='err'?`<span>${Math.round(w.current.temperature_2m)}° buiten</span>`:'')})()).replace('class="sky"','class="sky sm"'))}
 function floorPage(f){const rs=rl().filter(r=>r.f===f&&(S.role==='owner'||can('licht',r.id))),kb=KIOSK!=null,lit=rs.some(r=>r.lights.some(l=>l.on));
  return (kb?skyHTML():`<button class="back" data-act="goback">‹ Huis</button><h2 style="margin-top:6px">${esc(FL[f]||'')}</h2>`)+(S.role==='owner'&&lit||kb&&lit?`<div class="alloff"><button class="btn alt" data-act="flalloff" data-f="${f}">Alle lampen op deze verdieping uit</button></div>`:'')+`<div class="ftgrid">`+rs.map(r=>{const n=r.lights.filter(l=>l.on).length,t=r.ce&&r.c&&r.c.cur!=null;
-  return `<button class="rt ${n?'on':''}" data-act="gort" data-r="${r.id}"><span class="ico">${svgI(roomIco(r))}</span><span class="ftn">${esc(r.name)}</span><span class="state">${r.lights.length?(n?n+' van '+r.lights.length+' aan':'Alles uit'):'Geen lampen'}${t?' · '+String(r.c.cur).replace('.',',')+'°':''}</span></button>`}).join('')+`</div>`+floorCams()}
+  return `<button class="rt ${n?'on':''}" data-act="gort" data-r="${r.id}"><span class="ico">${svgI(roomIco(r))}</span><span class="ftn">${esc(r.name)}</span><span class="state">${r.lights.length?(n?n+' van '+r.lights.length+' aan':'Alles uit'):'Geen lampen'}${t?' · '+String(r.c.cur).replace('.',',')+'°':''}</span></button>`}).join('')+`</div>`+(KIOSK!=null?kerstHTML():'')+floorCams()}
+// Kerstverlichting (13 december 2026): de Tuya-stekkers die in Admin bij Kerst staan, samen of los aan/uit.
+function kerstHTML(){
+ if(!S.kerst){S.kerst={l:1,items:[]};fetch('/api/kerst').then(r=>r.ok?r.json():{items:[]}).then(j=>{S.kerst={items:j.items||[]};if(S.view==='home')render()}).catch(()=>{S.kerst={items:[]}});setTimeout(()=>{S.kerst=null},60e3)}
+ const it=S.kerst.items||[];if(!it.length)return '';
+ const aan=it.filter(x=>x.on).length;
+ return `<h2 style="margin-top:18px">Kerst</h2><div class="card"><div class="row"><div><div class="name">Kerstverlichting</div><div class="state">${aan?aan+' van '+it.length+' aan':'Alles uit'}</div></div><button class="tog" data-act="kerstall" aria-pressed="${aan>0}" aria-label="Alle kerstverlichting aan of uit"></button></div>${it.length>1?`<div class="chips" style="margin-top:10px">${it.map(x=>`<button class="chip" data-act="kerst1" data-e="${esc(x.e)}" aria-pressed="${x.on}" ${x.bad?'disabled title="Niet bereikbaar"':''}>${esc(x.n)}${x.bad?' (offline)':''}</button>`).join('')}</div>`:''}</div>`}
 // Camera's op elke verdieping (keuze Joshua 3 december): alleen op de tablets (kiosk) en voor Joshua en Lorenzo.
 // De server controleert zelf (tablet + thuisnetwerk); bij 403 blijft dit blok weg.
 function floorCams(){
@@ -1101,6 +1107,8 @@ document.addEventListener('click',e=>{
  if(t.dataset.act==='camwake'){if(CAMW.wake){camWake(0)}else{CAMW.want=1;camWake(1)}return}
  if(t.dataset.act==='camreload'){S.cam=null;camWallStop();render();return}
  if(t.dataset.act==='camclose'){camClose();return}
+ if(t.dataset.act==='kerstall'||t.dataset.act==='kerst1'){const it=(S.kerst&&S.kerst.items)||[],een=t.dataset.act==='kerst1',x=een?it.find(i=>i.e===t.dataset.e):null,on=een?!(x&&x.on):!it.some(i=>i.on);
+  it.forEach(i=>{if(!een||i===x)i.on=on});render();fetch('/api/kerst',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(een?{e:t.dataset.e,on}:{on})}).then(r=>{if(!r.ok)throw 0}).catch(()=>{S.kerst=null;render();alert('De kerstverlichting reageert niet. Probeer het zo nog eens.')});return}
  const r=cur();
  if(t.dataset.role){S.role=t.dataset.role;render();return}
  if(t.dataset.room){S.room=t.dataset.room;render();return}

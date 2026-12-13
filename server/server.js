@@ -232,7 +232,7 @@ const aiRate = new Map(), aiPend = new Map();
 const aiAllowed = s => { if (!s) return false; if (s.role === 'owner') return true; const g = findGuest(s.ref); return !!(g && !expired(g) && g.mod && g.mod.ai); };
 const aiMoney = s => !!s && s.role === 'owner' && OWNERS.includes(s.ref);
 const AI_WRITE = new Set(['voeg_boodschap_toe']);
-const AI_DIRECT = new Set(['zet_lamp', 'onthoud', 'vergeet']);
+const AI_DIRECT = new Set(['zet_lamp', 'zet_kerst', 'onthoud', 'vergeet']);
 const aiSayLog = [];
 async function aiOmroep(req, s, inp) {
   const text = String((inp && inp.tekst) || '').replace(/\s+/g, ' ').trim().slice(0, 300);
@@ -274,7 +274,8 @@ function aiTools(s) {
     { name: 'lees_afval', description: 'Eerstvolgende afvalophaalmomenten (soort en datum).', input_schema: { type: 'object', properties: { aantal: { type: 'integer', description: 'standaard 8' } } } },
     { name: 'lees_klimaat', description: 'Status van de airco\'s per kamer (stand, huidige en ingestelde temperatuur) die deze persoon mag zien.', input_schema: { type: 'object', properties: {} } },
     { name: 'lees_lampen', description: 'Geeft alle lampen die deze persoon mag bedienen, met kamer, naam en of ze aan zijn.', input_schema: { type: 'object', properties: {} } },
-    { name: 'zet_lamp', description: 'Zet een lamp aan of uit, direct (zonder bevestiging). Gebruik room en i uit lees_lampen; roep het per lamp aan als er meer lampen bij horen.', input_schema: { type: 'object', properties: { room: { type: 'string' }, i: { type: 'integer' }, aan: { type: 'boolean' }, helderheid: { type: 'integer', description: '1-100, optioneel' } }, required: ['room', 'i', 'aan'] } }
+    { name: 'zet_lamp', description: 'Zet een lamp aan of uit, direct (zonder bevestiging). Gebruik room en i uit lees_lampen; roep het per lamp aan als er meer lampen bij horen.', input_schema: { type: 'object', properties: { room: { type: 'string' }, i: { type: 'integer' }, aan: { type: 'boolean' }, helderheid: { type: 'integer', description: '1-100, optioneel' } }, required: ['room', 'i', 'aan'] } },
+    { name: 'zet_kerst', description: 'Zet de kerstverlichting (alle kerststekkers samen) aan of uit, direct (zonder bevestiging).', input_schema: { type: 'object', properties: { aan: { type: 'boolean' } }, required: ['aan'] } }
   ];
   if (s.role === 'owner') {
     t.push({ name: 'lees_recept', description: 'Leest een recept (ingrediënten en bereiding) op naam.', input_schema: { type: 'object', properties: { naam: { type: 'string' } }, required: ['naam'] } });
@@ -382,6 +383,11 @@ async function aiWrite(req, s, name, inp) {
     if (!j || !j.ok) throw new Error('HomeAssistant is niet gekoppeld of de lamp is niet bereikbaar.');
     return 'Lamp is ' + (inp.aan === false ? 'uitgezet.' : 'aangezet.');
   }
+  if (name === 'zet_kerst') {
+    const j = await aiApi(req, 'POST', '/api/kerst', { on: inp.aan !== false });
+    if (!j || !j.ok) throw new Error('De kerstverlichting is niet ingesteld of niet bereikbaar.');
+    return 'Kerstverlichting is ' + (inp.aan === false ? 'uitgezet.' : 'aangezet.');
+  }
   if (name === 'voeg_boodschap_toe') {
     if (s.role !== 'owner') throw new Error('Alleen eigenaren');
     const n = String(inp.naam || '').trim().slice(0, 80); if (!n) throw new Error('Geen naam');
@@ -441,7 +447,7 @@ async function aiChat(req, s, msgs) {
         aiPend.set(id, { sid: sha(cookie(req)), tool: u.name, input: u.input, at: Date.now() }); pend.push({ id, label });
         results.push({ type: 'tool_result', tool_use_id: u.id, content: 'Klaargezet; wacht op bevestiging van de gebruiker.' });
       } else {
-        try { results.push({ type: 'tool_result', tool_use_id: u.id, content: String(u.name === 'zet_lamp' ? await aiWrite(req, s, u.name, u.input) : await aiRead(req, s, u.name, u.input)).slice(0, 8000) }); }
+        try { results.push({ type: 'tool_result', tool_use_id: u.id, content: String(u.name === 'zet_lamp' || u.name === 'zet_kerst' ? await aiWrite(req, s, u.name, u.input) : await aiRead(req, s, u.name, u.input)).slice(0, 8000) }); }
         catch (e) { results.push({ type: 'tool_result', tool_use_id: u.id, content: 'Fout: ' + e.message, is_error: true }); }
       }
     }
@@ -1225,6 +1231,40 @@ http.createServer(async (req, res) => {
       }
       let vm = null; try { const st = fs.statfsSync(DATA); vm = { free: st.bavail * st.bsize, total: st.blocks * st.bsize }; } catch {}
       return json(res, 200, { now: Date.now(), backup: bkRead('backup.json'), lastOk: bkLastOk(), update: bkRead('update.json'), vm, service: (kvGet('bkn') || {}).service || '', fout: bkn.err });
+    }
+    // Kerstverlichting (13 december 2026, wens Joshua): Tuya-stekkers als één groep "Kerst".
+    // Beheer kiest de stekkers in Admin (kv `kerst`); eigenaren en gasten met lampen (ook tablets) mogen bedienen.
+    if (p === '/api/kerst' || p === '/api/admin/kerst') {
+      const s = session(req);
+      if (!s) return json(res, 401, { error: 'Niet ingelogd' });
+      const cfg = haCfg(), kc = kvGet('kerst') || { items: [] };
+      try {
+        if (p === '/api/admin/kerst') {
+          if (!isAdmin(s)) return json(res, 403, { error: 'Alleen de beheerder' });
+          if (req.method === 'PUT') {
+            const b = JSON.parse(await body(req)), items = [];
+            for (const it of (Array.isArray(b.items) ? b.items.slice(0, 40) : [])) if (it && /^switch\.[\w]+$/.test(it.e) && !items.some(x => x.e === it.e)) items.push({ e: it.e, n: String(it.n || '').trim().slice(0, 40) });
+            kvPut('kerst', { items });
+            return json(res, 200, { ok: true, items });
+          }
+          if (!cfg) return json(res, 200, { items: kc.items, kandidaten: [] });
+          const all = await haCall(cfg, '/api/states');
+          const kandidaten = all.filter(e => e.entity_id.startsWith('switch.')).map(e => ({ id: e.entity_id, naam: (e.attributes || {}).friendly_name || e.entity_id, staat: e.state })).sort((a, b) => a.naam.localeCompare(b.naam));
+          return json(res, 200, { items: kc.items, kandidaten });
+        }
+        const mag = s.role === 'owner' || (() => { const g = findGuest(s.ref); return !!(g && !expired(g) && (g.tablet || Object.values(g.rp || {}).some(x => x && x.licht))); })();
+        if (!mag) return json(res, 403, { error: 'Geen toegang tot de kerstverlichting' });
+        if (!cfg || !kc.items.length) return json(res, 200, { items: [] });
+        if (req.method === 'POST') {
+          const b = JSON.parse(await body(req));
+          const doel = b.e ? kc.items.filter(x => x.e === b.e) : kc.items;
+          if (!doel.length) return json(res, 404, { error: 'Onbekende stekker' });
+          await haCall(cfg, '/api/services/switch/' + (b.on === false ? 'turn_off' : 'turn_on'), { entity_id: doel.map(x => x.e) });
+          return json(res, 200, { ok: true });
+        }
+        const all = await haCall(cfg, '/api/states'), st = new Map(all.map(e => [e.entity_id, e]));
+        return json(res, 200, { items: kc.items.map(x => { const e = st.get(x.e); return { e: x.e, n: x.n || (e && e.attributes.friendly_name) || x.e, on: !!e && e.state === 'on', bad: !e || e.state === 'unavailable' }; }) });
+      } catch (e) { return json(res, 502, { error: haErr(e) }); }
     }
     if (p === '/api/admin/fx') {
       const s = session(req);

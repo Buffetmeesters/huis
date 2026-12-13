@@ -74,6 +74,10 @@ Joshua wil al zijn eigen domeinen uit de hostingpakketten halen en zelf hosten (
 - Jaarlijks: de app opnieuw laten bouwen in PWABuilder met dezelfde sleutel en uploaden, omdat Google een recent target API level eist (meestal deadline rond augustus; controleer de datum in de Play Console). Ontwikkelaarsaccount Google is eenmalig; het jaarbedrag dat Joshua kent is waarschijnlijk Apple.
 - Jaarlijkse herinnering: juli 2027 (daarna elke juli).
 
+## Kerstverlichting (13 december 2026)
+- Tuya-stekkers met kerstverlichting als één groep: Admin, Kerstverlichting (kv `kerst`, alleen `switch.*`, de Hue-stekker van de tuin hoort er niet bij), routes `/api/admin/kerst` en `/api/kerst` (GET/POST {e?, on}). Kaart Kerst op de pagina Huis en op de tablets (`kerstHTML()` in index.html); eigenaren en gasten met lamprechten (ook tablets). Fixie: `zet_kerst` (direct). Getest met nagebootste HA; Joshua moet nog `git pull` + bouwen en in Admin de stekkers kiezen.
+- Stand 13 december: alle ruimtes klaar; alleen nog 2 camera's ophangen. Huis-project ligt stil tot eind december (keuze Joshua).
+
 ## Afspraken bij wijzigingen
 - Commit-bericht in het Nederlands; eindig met de twee attributieregels (Co-Authored-By en Claude-Session).
 - Test eerst lokaal met een tijdelijke server (`PORT=8099 DATA_DIR=/tmp/xx node --experimental-sqlite server.js`) en een nagebootste Home Assistant, Anthropic en Open-Meteo.
