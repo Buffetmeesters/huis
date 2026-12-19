@@ -89,7 +89,7 @@ const VERHUIS_START = [
   ['Nieuwe huis', 'Servers, internet en Home Assistant weer aansluiten', '', 'na'],
   ['Nieuwe huis', 'Naambordje en brievenbus regelen', '', 'na'],
 ];
-const JF_CHECK = ['https://www.jolofix.nl/', 'https://hosting.jolofix.nl/', 'https://mijn.jolofix.nl/', 'https://huren.jolofix.nl/huren.php', 'https://klusbon.jolofix.nl/index.php?p=login', 'https://koelwacht.jolofix.nl/index.php?p=login', 'https://boekmoment.jolofix.nl/boek.php', 'https://radio.jolofix.nl/', 'https://cloud.jolofix.nl/status.php', 'https://games.jolofix.nl/auth/login', 'https://webmail.jolofix.nl/', 'https://paneel.jolofix.nl/login/', 'https://status.jolofix.nl/status/jolofix', 'https://boekhouding.huizecpvh.nl/'];
+const JF_CHECK = ['https://bellen.jolofix.nl/', 'https://boekhouding.jolofix.nl/', 'https://boekmoment.jolofix.nl/boek.php', 'https://cloud.jolofix.nl/status.php', 'https://demo.klusbon.jolofix.nl/index.php?p=login', 'https://games.jolofix.nl/auth/login', 'https://hulp.jolofix.nl/', 'https://huren.jolofix.nl/huren.php', 'https://intranet.jolofix.nl/', 'https://klusbon.jolofix.nl/index.php?p=login', 'https://koelwacht.jolofix.nl/index.php?p=login', 'https://lowlandsrp.com/', 'https://meet.jolofix.nl/', 'https://mijn.jolofix.nl/', 'https://online.jolofix.nl/', 'https://paneel.jolofix.nl/login/', 'https://radio.jolofix.nl/', 'https://status.jolofix.nl/status/jolofix', 'https://tsolrp.com/', 'https://vindbaar.jolofix.nl/index.php?p=login', 'https://webmail.jolofix.nl/', 'https://www.ddt-urbex.nl/', 'https://www.ddtcommunity.nl/', 'https://www.jolofix.nl/'];
 let jfCache = null;
 const ADMIN = 'Admin';
 const isAdmin = s => !!s && s.role === 'owner' && s.ref === ADMIN;
