@@ -554,7 +554,8 @@ function potDeelnemers(p) {
   for (const g of (d.guests || [])) if ((g.mod || {}).pot || (p.regels || []).some(r => r.w === 'g:' + g.id)) l.push({ id: 'g:' + g.id, n: g.n });
   return l.map(x => ({ ...x, deel: p.deel[x.id] != null ? p.deel[x.id] : x.id === 'koppel' ? 2 : 1 }));
 }
-function potStand(p) {
+function potStand(p0) {
+  const p = { ...p0, regels: (p0.regels || []).filter(r => !r.nd) };   // 'niet delen': telt nergens mee
   const dn = potDeelnemers(p), totDeel = dn.reduce((a, x) => a + x.deel, 0) || 1;
   const uit = (p.regels || []).filter(r => r.soort === 'uitgave').reduce((a, r) => a + r.b, 0);
   const inleg = (p.regels || []).filter(r => r.soort === 'inleg').reduce((a, r) => a + r.b, 0);
@@ -1397,13 +1398,17 @@ http.createServer(async (req, res) => {
           const bon = potBonOk(b.bon); if (b.bon && !bon) return json(res, 400, { error: 'Het bonnetje is geen foto of PDF, of is te groot (maximaal ongeveer 5 MB).' });
           const rid = 'r' + Date.now() + crypto.randomBytes(2).toString('hex');
           if (bon) kvPut('potbon:' + rid, bon);
-          pot.regels.push({ id: rid, soort, b: bedrag, o, d, w, door: ik.id, t: Date.now(), ...(bon ? { bon: 1 } : {}) });
+          if (b.nd && soort === 'uitgave' && w === 'pot') return json(res, 400, { error: 'Iets uit het potje kan niet buiten de verdeling vallen.' });
+          pot.regels.push({ id: rid, soort, b: bedrag, o, d, w, door: ik.id, t: Date.now(), ...(bon ? { bon: 1 } : {}), ...(b.nd && soort === 'uitgave' ? { nd: 1 } : {}) });
           if (pot.regels.length > 3000) pot.regels.splice(0, pot.regels.length - 3000);
         } else if (b.k === 'regeldel') {
           const i = pot.regels.findIndex(r => r.id === b.id); if (i < 0) return json(res, 404, { error: 'Niet gevonden' });
           if (!ik.beheer && pot.regels[i].door !== ik.id) return json(res, 403, { error: 'Je kunt alleen je eigen invoer wissen.' });
           if (pot.regels[i].bon) try { kvDel('potbon:' + pot.regels[i].id); } catch {}
           pot.regels.splice(i, 1);
+        } else if (b.k === 'nd' && ik.beheer) {
+          const r = pot.regels.find(r => r.id === b.id); if (!r || r.soort !== 'uitgave' || r.w === 'pot') return json(res, 400, { error: 'Alleen voor uitgaven die iemand zelf betaalde.' });
+          if (r.nd) delete r.nd; else r.nd = 1;
         } else if (b.k === 'bon' || b.k === 'bondel') {
           const r = pot.regels.find(r => r.id === b.id); if (!r) return json(res, 404, { error: 'Niet gevonden' });
           if (!ik.beheer && r.door !== ik.id && r.w !== ik.id) return json(res, 403, { error: 'Je kunt alleen bij je eigen invoer een bonnetje zetten.' });
