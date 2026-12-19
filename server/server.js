@@ -348,7 +348,7 @@ async function aiRead(req, s, name, inp) {
   if (name === 'lees_weer') return await aiWeather(inp);
   if (name === 'lees_potje') {
     const j = await aiApi(req, 'GET', '/api/pot') || {}, e = c => (c / 100).toFixed(2);
-    return JSON.stringify({ in_kas_eur: e((j.stand || {}).kas || 0), afgesproken_inleg_per_maand_eur: e(j.maand || 0), per_persoon: ((j.stand || {}).per || []).map(x => ({ naam: x.n, ingelegd_eur: e(x.ingelegd), aandeel_eur: e(x.aandeel), saldo_eur: e(x.saldo), deze_maand_ingelegd_eur: e(x.deze_maand) })), laatste: (j.regels || []).slice(0, 15).map(r => ({ datum: r.d, soort: r.soort, bedrag_eur: e(r.b), omschrijving: r.o, wie: r.wn })), valt_eronder: (j.items || []).filter(x => x.aan).map(x => x.n) });
+    return JSON.stringify({ in_kas_eur: e((j.stand || {}).kas || 0), per_persoon: ((j.stand || {}).per || []).map(x => ({ naam: x.n, ingelegd_eur: e(x.ingelegd), aandeel_eur: e(x.aandeel), saldo_eur: e(x.saldo), deze_maand_ingelegd_eur: e(x.deze_maand), afspraak: x.afspraak ? { bedrag_eur: e(x.afspraak.b), periode: x.afspraak.tekst, vanaf: x.afspraak.van, deze_periode_ingelegd_eur: e(x.afspraak.deze), voor_of_achter_eur: e(x.afspraak.verschil) } : 'geen vaste inleg' })), valt_er_niet_onder: j.niet, laatste: (j.regels || []).slice(0, 15).map(r => ({ datum: r.d, soort: r.soort, bedrag_eur: e(r.b), omschrijving: r.o, wie: r.wn, bonnetje: !!r.bon })), valt_eronder: (j.items || []).filter(x => x.aan).map(x => x.n) });
   }
   if (name === 'lees_afval') { const d = await aiApi(req, 'GET', '/api/state/data') || {}; return JSON.stringify(aiAfval(d, Math.min(20, Math.max(1, inp.aantal | 0 || 8)))); }
   if (name === 'lees_klimaat') {
@@ -495,6 +495,7 @@ const POT_VOORBEELD = [
   ['Basisvoorraad', ['Koffie', 'Thee', 'Suiker', 'Melk voor koffie en thee', 'Zout en peper', 'Olie en bakboter', 'Kruiden en specerijen']],
   ['Badkamer en toilet', ['Toiletpapier', 'Handzeep', 'Wc-reiniger', 'Wc-blokjes', 'Ontkalker']],
   ['Schoonmaken', ['Allesreiniger', 'Glasreiniger', 'Schoonmaakazijn', 'Vloerreiniger', 'Bleek', 'Microvezeldoekjes', 'Stofzuigerzakken']],
+  ['Drinken', ['Frisdrank (cola, sinas, 7-up, ijsthee)', 'Sap en siroop', 'Bronwater en spa']],
   ['Afval', ['Vuilniszakken', 'Gft-zakjes', 'Pmd-zakken']],
   ['Overig', ['Batterijen', 'Lampen voor gedeelde ruimtes', 'Luchtverfrisser', ['Wasmiddel (alleen als jullie samen wassen)', false], ['Wasmachinereiniger', false]]],
 ];
@@ -503,9 +504,37 @@ function potLaad() {
   if (!p) {
     p = { items: [], regels: [], deel: {}, maand: 0 };
     let n = 0; for (const [gr, lijst] of POT_VOORBEELD) for (const x of lijst) { const [naam, aan] = Array.isArray(x) ? x : [x, true]; p.items.push({ id: 'i' + (++n), n: naam, g: gr, aan }); }
+    p.v2 = 1; p.niet = POT_NIET; p.afspraak = {};
     kvPut('pot', p);
   }
+  if (!p.v2) {   // bijwerken (19 december 2026): drinken, eigen tekst 'valt er niet onder', afspraken per persoon
+    const drink = POT_VOORBEELD.find(x => x[0] === 'Drinken')[1];
+    for (const n of drink) if (!p.items.some(x => x.n.toLowerCase() === n.toLowerCase())) p.items.push({ id: 'i' + Date.now() + crypto.randomBytes(2).toString('hex'), n, g: 'Drinken', aan: true });
+    if (p.niet == null) p.niet = POT_NIET;
+    if (!p.afspraak) { p.afspraak = {}; if (p.maand) for (const x of potDeelnemers(p)) p.afspraak[x.id] = { b: p.maand, per: 'maand', van: today().slice(0, 8) + '01' }; }
+    delete p.maand; p.v2 = 1; kvPut('pot', p);
+  }
   return p;
+}
+const POT_NIET = 'Eigen eten, snacks en alcohol, persoonlijke verzorging (shampoo, tandpasta, deodorant, scheerspullen), eigen wasmiddel en medicijnen. Die betaalt ieder zelf.';
+const POT_PER = { week: 'per week', '2week': 'per 2 weken', maand: 'per maand' };
+const dIso = d => d.toISOString().slice(0, 10), dPar = s => new Date(s + 'T00:00:00Z');
+const dPlus = (s, n) => { const d = dPar(s); d.setUTCDate(d.getUTCDate() + n); return dIso(d); };
+const mPlus = (s, n) => { const [y, m, d] = s.split('-').map(Number), t = new Date(Date.UTC(y, m - 1 + n, 1)), max = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, max)); return dIso(t); };
+// Welke periode van een afspraak loopt er op 'dag'? k = aantal begonnen periodes sinds 'van'.
+function potPeriode(van, per, dag) {
+  if (dag < van) return { k: 0, start: van, eind: per === 'maand' ? dPlus(mPlus(van, 1), -1) : dPlus(van, (per === 'week' ? 7 : 14) - 1) };
+  if (per === 'maand') {
+    const [y1, m1] = van.split('-').map(Number), [y2, m2] = dag.split('-').map(Number);
+    let m = (y2 - y1) * 12 + (m2 - m1); if (mPlus(van, m) > dag) m--;
+    return { k: m + 1, start: mPlus(van, m), eind: dPlus(mPlus(van, m + 1), -1) };
+  }
+  const n = per === 'week' ? 7 : 14, i = Math.floor((dPar(dag) - dPar(van)) / 864e5 / n);
+  return { k: i + 1, start: dPlus(van, i * n), eind: dPlus(van, i * n + n - 1) };
+}
+function potBonOk(x) {
+  const v = String(x || '');
+  return /^data:(image\/(jpeg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 7.5e6 ? v : null;
 }
 function potIk(s) {
   if (!s) return null;
@@ -528,7 +557,13 @@ function potStand(p) {
     const ingelegd = (p.regels || []).filter(r => r.w === x.id).reduce((a, r) => a + r.b, 0);   // inleg + zelf voorgeschoten uitgaven
     const aandeel = Math.round(uit * x.deel / totDeel);
     const maand = (p.regels || []).filter(r => r.w === x.id && r.soort === 'inleg' && r.d.startsWith(mo)).reduce((a, r) => a + r.b, 0);
-    return { ...x, ingelegd, aandeel, saldo: ingelegd - aandeel, deze_maand: maand };
+    const a = (p.afspraak || {})[x.id]; let afspraak = null;
+    if (a && a.b > 0 && POT_PER[a.per]) {
+      const pr = potPeriode(a.van, a.per, today()), inl = (p.regels || []).filter(r => r.w === x.id && r.soort === 'inleg');
+      const sinds = inl.filter(r => r.d >= a.van).reduce((s, r) => s + r.b, 0), dezePer = inl.filter(r => r.d >= pr.start && r.d <= pr.eind).reduce((s, r) => s + r.b, 0);
+      afspraak = { b: a.b, per: a.per, tekst: POT_PER[a.per], van: a.van, start: pr.start, eind: pr.eind, deze: dezePer, verwacht: pr.k * a.b, sinds, verschil: sinds - pr.k * a.b };
+    }
+    return { ...x, ingelegd, aandeel, saldo: ingelegd - aandeel, deze_maand: maand, afspraak };
   });
   return { kas: inleg - uitPot, uitgaven: uit, inleg, per };
 }
@@ -1325,6 +1360,15 @@ http.createServer(async (req, res) => {
       if (req.method === 'PUT') { const b = JSON.parse(await body(req)); const v = Math.round(+b.vol || 0); kvPut('omroep', { vol: v >= 1 && v <= 100 ? v : 0 }); }
       return json(res, 200, { vol: Math.round(omroepVol() * 100) });
     }
+    if (p === '/api/pot/bon') {
+      const ik = potIk(session(req)); if (!ik) return json(res, 403, { error: 'Geen toegang' });
+      const id = String(new URL(req.url, 'http://x').searchParams.get('id') || ''), pot = potLaad();
+      if (!pot.regels.some(r => r.id === id && r.bon)) return json(res, 404, { error: 'Geen bonnetje' });
+      const m = String(kvGet('potbon:' + id) || '').match(/^data:([\w\/+.-]+);base64,(.+)$/); if (!m) return json(res, 404, { error: 'Geen bonnetje' });
+      const buf = Buffer.from(m[2], 'base64');
+      res.writeHead(200, { 'content-type': m[1], 'content-length': buf.length, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-disposition': 'inline; filename="bonnetje.' + (m[1] === 'application/pdf' ? 'pdf' : 'jpg') + '"' });
+      return res.end(buf);
+    }
     if (p === '/api/pot') {
       const s = session(req), ik = potIk(s);
       if (!ik) return json(res, 403, { error: 'Geen toegang tot het huishoudpotje' });
@@ -1341,12 +1385,21 @@ http.createServer(async (req, res) => {
           if (!ik.beheer && w !== ik.id && !(soort === 'uitgave' && w === 'pot')) return json(res, 403, { error: 'Je kunt alleen voor jezelf iets invoeren.' });
           const o = str(b.o, 120) || (soort === 'inleg' ? 'Inleg' : '');
           if (soort === 'uitgave' && !o) return json(res, 400, { error: 'Schrijf erbij wat er gekocht is.' });
-          pot.regels.push({ id: 'r' + Date.now() + crypto.randomBytes(2).toString('hex'), soort, b: bedrag, o, d, w, door: ik.id, t: Date.now() });
+          const bon = potBonOk(b.bon); if (b.bon && !bon) return json(res, 400, { error: 'Het bonnetje is geen foto of PDF, of is te groot (maximaal ongeveer 5 MB).' });
+          const rid = 'r' + Date.now() + crypto.randomBytes(2).toString('hex');
+          if (bon) kvPut('potbon:' + rid, bon);
+          pot.regels.push({ id: rid, soort, b: bedrag, o, d, w, door: ik.id, t: Date.now(), ...(bon ? { bon: 1 } : {}) });
           if (pot.regels.length > 3000) pot.regels.splice(0, pot.regels.length - 3000);
         } else if (b.k === 'regeldel') {
           const i = pot.regels.findIndex(r => r.id === b.id); if (i < 0) return json(res, 404, { error: 'Niet gevonden' });
           if (!ik.beheer && pot.regels[i].door !== ik.id) return json(res, 403, { error: 'Je kunt alleen je eigen invoer wissen.' });
+          if (pot.regels[i].bon) try { kvDel('potbon:' + pot.regels[i].id); } catch {}
           pot.regels.splice(i, 1);
+        } else if (b.k === 'bon' || b.k === 'bondel') {
+          const r = pot.regels.find(r => r.id === b.id); if (!r) return json(res, 404, { error: 'Niet gevonden' });
+          if (!ik.beheer && r.door !== ik.id && r.w !== ik.id) return json(res, 403, { error: 'Je kunt alleen bij je eigen invoer een bonnetje zetten.' });
+          if (b.k === 'bondel') { try { kvDel('potbon:' + r.id); } catch {} delete r.bon; }
+          else { const bon = potBonOk(b.bon); if (!bon) return json(res, 400, { error: 'Het bonnetje is geen foto of PDF, of is te groot (maximaal ongeveer 5 MB).' }); kvPut('potbon:' + r.id, bon); r.bon = 1; }
         } else if (b.k === 'itemadd') {
           const n = str(b.n, 60), g = str(b.g, 40) || 'Overig'; if (!n) return json(res, 400, { error: 'Leeg' });
           if (pot.items.length >= 200) return json(res, 400, { error: 'De lijst is vol' });
@@ -1355,15 +1408,18 @@ http.createServer(async (req, res) => {
           const i = pot.items.findIndex(x => x.id === b.id); if (i < 0) return json(res, 404, { error: 'Niet gevonden' });
           if (b.k === 'itemdel') pot.items.splice(i, 1); else pot.items[i].aan = !pot.items[i].aan;
         } else if (b.k === 'instel' && ik.beheer) {
-          pot.maand = Math.max(0, Math.min(100000, Math.round(+b.maand || 0)));
+          const af = {}; for (const x of dn) { const v = (b.afspraak || {})[x.id] || {}, bb = Math.max(0, Math.min(100000, Math.round(+v.b || 0)));
+            if (bb > 0 && POT_PER[v.per]) af[x.id] = { b: bb, per: v.per, van: /^\d{4}-\d{2}-\d{2}$/.test(v.van || '') ? v.van : today() }; }
+          pot.afspraak = af;
+          if (typeof b.niet === 'string') pot.niet = str(b.niet, 600);
           const deel = {}; for (const x of dn) { const v = +((b.deel || {})[x.id]); if (isFinite(v) && v >= 0 && v <= 10) deel[x.id] = Math.round(v * 10) / 10; }
           pot.deel = deel;
         } else return json(res, 403, { error: 'Geen toegang' });
         kvPut('pot', pot);
       }
       const namen = Object.fromEntries(potDeelnemers(pot).map(x => [x.id, x.n]));
-      return json(res, 200, { ik: ik.id, beheer: ik.beheer, maand: pot.maand || 0, items: pot.items, stand: potStand(pot),
-        regels: pot.regels.slice(-400).reverse().map(r => ({ ...r, wn: r.w === 'pot' ? 'Uit het potje' : (namen[r.w] || r.w), doorn: namen[r.door] || r.door, mag: ik.beheer || r.door === ik.id })) });
+      return json(res, 200, { ik: ik.id, beheer: ik.beheer, niet: pot.niet == null ? POT_NIET : pot.niet, items: pot.items, stand: potStand(pot),
+        regels: pot.regels.slice(-400).reverse().map(r => ({ ...r, wn: r.w === 'pot' ? 'Uit het potje' : (namen[r.w] || r.w), doorn: namen[r.door] || r.door, mag: ik.beheer || r.door === ik.id, magbon: ik.beheer || r.door === ik.id || r.w === ik.id })) });
     }
     if (p === '/api/kerst' || p === '/api/admin/kerst') {
       const s = session(req);
