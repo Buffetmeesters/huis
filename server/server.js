@@ -575,9 +575,10 @@ function potStand(p0) {
     const maand = (p.regels || []).filter(r => potWie(p, r.w) === x.id && r.soort === 'inleg' && r.d.startsWith(mo)).reduce((a, r) => a + r.b, 0);
     const a = (p.afspraak || {})[x.id]; let afspraak = null;
     if (a && a.b > 0 && POT_PER[a.per]) {
-      const pr = potPeriode(a.van, a.per, today()), inl = (p.regels || []).filter(r => potWie(p, r.w) === x.id && r.soort === 'inleg');
+      const pr = potPeriode(a.van, a.per, today()), alle = (p.regels || []).filter(r => potWie(p, r.w) === x.id && r.soort === 'inleg'), inl = alle.filter(r => !r.extra);
+      const extra = alle.filter(r => r.extra && r.d >= a.van).reduce((s, r) => s + r.b, 0);
       const sinds = inl.filter(r => r.d >= a.van).reduce((s, r) => s + r.b, 0), dezePer = inl.filter(r => r.d >= pr.start && r.d <= pr.eind).reduce((s, r) => s + r.b, 0);
-      afspraak = { b: a.b, per: a.per, tekst: POT_PER[a.per], van: a.van, start: pr.start, eind: pr.eind, deze: dezePer, verwacht: pr.k * a.b, sinds, verschil: sinds - pr.k * a.b };
+      afspraak = { b: a.b, per: a.per, tekst: POT_PER[a.per], van: a.van, start: pr.start, eind: pr.eind, deze: dezePer, verwacht: pr.k * a.b, sinds, verschil: sinds - pr.k * a.b, extra };
     }
     return { ...x, ingelegd, aandeel, saldo: ingelegd - aandeel, deze_maand: maand, afspraak };
   });
@@ -1407,13 +1408,17 @@ http.createServer(async (req, res) => {
           const rid = 'r' + Date.now() + crypto.randomBytes(2).toString('hex');
           if (bon) kvPut('potbon:' + rid, bon);
           const vr = potVoor(b.voor, soort, w, dn); if (vr.fout) return json(res, 400, { error: vr.fout });
-          pot.regels.push({ id: rid, soort, b: bedrag, o, d, w, door: ik.id, t: Date.now(), ...(bon ? { bon: 1 } : {}), ...vr.set });
+          pot.regels.push({ id: rid, soort, b: bedrag, o, d, w, door: ik.id, t: Date.now(), ...(bon ? { bon: 1 } : {}), ...vr.set, ...(b.extra && soort === 'inleg' ? { extra: 1 } : {}) });
           if (pot.regels.length > 3000) pot.regels.splice(0, pot.regels.length - 3000);
         } else if (b.k === 'regeldel') {
           const i = pot.regels.findIndex(r => r.id === b.id); if (i < 0) return json(res, 404, { error: 'Niet gevonden' });
           if (!ik.beheer && pot.regels[i].door !== ik.id) return json(res, 403, { error: 'Je kunt alleen je eigen invoer wissen.' });
           if (pot.regels[i].bon) try { kvDel('potbon:' + pot.regels[i].id); } catch {}
           pot.regels.splice(i, 1);
+        } else if (b.k === 'extra') {
+          const r = pot.regels.find(r => r.id === b.id); if (!r || r.soort !== 'inleg') return json(res, 404, { error: 'Niet gevonden' });
+          if (!ik.beheer && r.door !== ik.id && r.w !== ik.id) return json(res, 403, { error: 'Alleen je eigen inleg.' });
+          if (r.extra) delete r.extra; else r.extra = 1;
         } else if (b.k === 'voor' && ik.beheer) {
           const r = pot.regels.find(r => r.id === b.id); if (!r) return json(res, 404, { error: 'Niet gevonden' });
           const vr = potVoor(b.voor, r.soort, r.w, dn); if (vr.fout) return json(res, 400, { error: vr.fout });
