@@ -278,6 +278,7 @@ function aiTools(s) {
     { name: 'zet_kerst', description: 'Zet de kerstverlichting (alle kerststekkers samen) aan of uit, direct (zonder bevestiging).', input_schema: { type: 'object', properties: { aan: { type: 'boolean' } }, required: ['aan'] } }
   ];
   const gRec = s.role === 'guest' && !!(((findGuest(s.ref) || {}).mod || {}).recept);
+  if (s.role === 'owner' || (s.role === 'guest' && !!(((findGuest(s.ref) || {}).mod || {}).pot))) t.push({ name: 'lees_potje', description: 'Leest het gedeelde huishoudpotje: hoeveel er in kas zit, wie hoeveel heeft ingelegd, ieders aandeel en saldo, de laatste invoer en wat er onder gezamenlijk verbruik valt.', input_schema: { type: 'object', properties: {} } });
   if (gRec) {
     t.push({ name: 'lees_recept', description: 'Leest een recept (ingrediënten en bereiding) op naam.', input_schema: { type: 'object', properties: { naam: { type: 'string' } }, required: ['naam'] } });
     t.push({ name: 'zoek_recepten', description: 'Zoekt recepten op naam, ingrediënt, categorie of label (bijvoorbeeld "wat kan ik maken met kip").', input_schema: { type: 'object', properties: { zoek: { type: 'string' } }, required: ['zoek'] } });
@@ -345,6 +346,10 @@ async function aiRead(req, s, name, inp) {
     return JSON.stringify((Array.isArray(ev) ? ev : []).slice(0, 60).map(e => ({ datum: e.d, tot_datum: e.d2 || undefined, van: e.t || undefined, tot: e.t2 || undefined, hele_dag: e.allDay || undefined, titel: e.n, plek: e.loc || undefined, wie: e.wie || undefined, agenda: e.cal })));
   }
   if (name === 'lees_weer') return await aiWeather(inp);
+  if (name === 'lees_potje') {
+    const j = await aiApi(req, 'GET', '/api/pot') || {}, e = c => (c / 100).toFixed(2);
+    return JSON.stringify({ in_kas_eur: e((j.stand || {}).kas || 0), afgesproken_inleg_per_maand_eur: e(j.maand || 0), per_persoon: ((j.stand || {}).per || []).map(x => ({ naam: x.n, ingelegd_eur: e(x.ingelegd), aandeel_eur: e(x.aandeel), saldo_eur: e(x.saldo), deze_maand_ingelegd_eur: e(x.deze_maand) })), laatste: (j.regels || []).slice(0, 15).map(r => ({ datum: r.d, soort: r.soort, bedrag_eur: e(r.b), omschrijving: r.o, wie: r.wn })), valt_eronder: (j.items || []).filter(x => x.aan).map(x => x.n) });
+  }
   if (name === 'lees_afval') { const d = await aiApi(req, 'GET', '/api/state/data') || {}; return JSON.stringify(aiAfval(d, Math.min(20, Math.max(1, inp.aantal | 0 || 8)))); }
   if (name === 'lees_klimaat') {
     const [rooms, c] = await Promise.all([aiApi(req, 'GET', '/api/state/rooms'), aiApi(req, 'GET', '/api/climate')]);
@@ -483,6 +488,50 @@ function failed(ip) { const n = Date.now(); (fails.get(ip) || fails.set(ip, []).
 function loadData() { const r = q.get.get('data'); try { return r ? JSON.parse(r.v) : null; } catch { return null; } }
 function findGuest(id) { const d = loadData(); return d && Array.isArray(d.guests) ? d.guests.find(g => g.id === id) : null; }
 const expired = g => g.until && g.until < today();
+
+// Huishoudpotje: gedeeld potje voor gezamenlijk verbruik (Joshua, Lorenzo en gasten met module 'pot', zoals Dennis).
+const POT_VOORBEELD = [
+  ['Keuken', ['Afwasmiddel', 'Vaatwastabletten', 'Vaatwaszout en glansspoelmiddel', 'Sponsjes en schuursponsjes', 'Vaatdoekjes en theedoeken', 'Keukenrol', 'Aluminiumfolie en huishoudfolie', 'Bakpapier', 'Vershoudzakjes']],
+  ['Basisvoorraad', ['Koffie', 'Thee', 'Suiker', 'Melk voor koffie en thee', 'Zout en peper', 'Olie en bakboter', 'Kruiden en specerijen']],
+  ['Badkamer en toilet', ['Toiletpapier', 'Handzeep', 'Wc-reiniger', 'Wc-blokjes', 'Ontkalker']],
+  ['Schoonmaken', ['Allesreiniger', 'Glasreiniger', 'Schoonmaakazijn', 'Vloerreiniger', 'Bleek', 'Microvezeldoekjes', 'Stofzuigerzakken']],
+  ['Afval', ['Vuilniszakken', 'Gft-zakjes', 'Pmd-zakken']],
+  ['Overig', ['Batterijen', 'Lampen voor gedeelde ruimtes', 'Luchtverfrisser', ['Wasmiddel (alleen als jullie samen wassen)', false], ['Wasmachinereiniger', false]]],
+];
+function potLaad() {
+  let p = kvGet('pot');
+  if (!p) {
+    p = { items: [], regels: [], deel: {}, maand: 0 };
+    let n = 0; for (const [gr, lijst] of POT_VOORBEELD) for (const x of lijst) { const [naam, aan] = Array.isArray(x) ? x : [x, true]; p.items.push({ id: 'i' + (++n), n: naam, g: gr, aan }); }
+    kvPut('pot', p);
+  }
+  return p;
+}
+function potIk(s) {
+  if (!s) return null;
+  if (s.role === 'owner') return { id: s.ref === 'Admin' ? 'Joshua' : s.ref, beheer: true };
+  const g = findGuest(s.ref); if (!g || expired(g) || !(g.mod || {}).pot) return null;
+  return { id: 'g:' + g.id, beheer: false, n: g.n };
+}
+function potDeelnemers(p) {
+  const d = loadData() || {}, l = OWNERS.map(n => ({ id: n, n }));
+  for (const g of (d.guests || [])) if ((g.mod || {}).pot || (p.regels || []).some(r => r.w === 'g:' + g.id)) l.push({ id: 'g:' + g.id, n: g.n });
+  return l.map(x => ({ ...x, deel: p.deel[x.id] != null ? p.deel[x.id] : 1 }));
+}
+function potStand(p) {
+  const dn = potDeelnemers(p), totDeel = dn.reduce((a, x) => a + x.deel, 0) || 1;
+  const uit = (p.regels || []).filter(r => r.soort === 'uitgave').reduce((a, r) => a + r.b, 0);
+  const inleg = (p.regels || []).filter(r => r.soort === 'inleg').reduce((a, r) => a + r.b, 0);
+  const uitPot = (p.regels || []).filter(r => r.soort === 'uitgave' && r.w === 'pot').reduce((a, r) => a + r.b, 0);
+  const mo = today().slice(0, 7);
+  const per = dn.map(x => {
+    const ingelegd = (p.regels || []).filter(r => r.w === x.id).reduce((a, r) => a + r.b, 0);   // inleg + zelf voorgeschoten uitgaven
+    const aandeel = Math.round(uit * x.deel / totDeel);
+    const maand = (p.regels || []).filter(r => r.w === x.id && r.soort === 'inleg' && r.d.startsWith(mo)).reduce((a, r) => a + r.b, 0);
+    return { ...x, ingelegd, aandeel, saldo: ingelegd - aandeel, deze_maand: maand };
+  });
+  return { kas: inleg - uitPot, uitgaven: uit, inleg, per };
+}
 
 function turnOnData(entity, b) {
   const data = { entity_id: entity };
@@ -1258,6 +1307,46 @@ http.createServer(async (req, res) => {
     }
     // Kerstverlichting (13 december 2026, wens Joshua): Tuya-stekkers als één groep "Kerst".
     // Beheer kiest de stekkers in Admin (kv `kerst`); eigenaren en gasten met lampen (ook tablets) mogen bedienen.
+    if (p === '/api/pot') {
+      const s = session(req), ik = potIk(s);
+      if (!ik) return json(res, 403, { error: 'Geen toegang tot het huishoudpotje' });
+      const pot = potLaad();
+      if (req.method === 'POST') {
+        const b = JSON.parse(await body(req)), dn = potDeelnemers(pot), str = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n);
+        if (b.k === 'regel') {
+          const soort = b.soort === 'uitgave' ? 'uitgave' : 'inleg', bedrag = Math.round(+b.b || 0);
+          if (!(bedrag >= 1 && bedrag <= 100000)) return json(res, 400, { error: 'Vul een bedrag in tussen € 0,01 en € 1.000.' });
+          const d = /^\d{4}-\d{2}-\d{2}$/.test(b.d || '') && b.d <= today() && b.d >= '2024-01-01' ? b.d : today();
+          let w = String(b.w || '');
+          if (soort === 'uitgave' && w === 'pot') { /* uit het potje betaald */ }
+          else if (!dn.some(x => x.id === w)) w = ik.id;
+          if (!ik.beheer && w !== ik.id && !(soort === 'uitgave' && w === 'pot')) return json(res, 403, { error: 'Je kunt alleen voor jezelf iets invoeren.' });
+          const o = str(b.o, 120) || (soort === 'inleg' ? 'Inleg' : '');
+          if (soort === 'uitgave' && !o) return json(res, 400, { error: 'Schrijf erbij wat er gekocht is.' });
+          pot.regels.push({ id: 'r' + Date.now() + crypto.randomBytes(2).toString('hex'), soort, b: bedrag, o, d, w, door: ik.id, t: Date.now() });
+          if (pot.regels.length > 3000) pot.regels.splice(0, pot.regels.length - 3000);
+        } else if (b.k === 'regeldel') {
+          const i = pot.regels.findIndex(r => r.id === b.id); if (i < 0) return json(res, 404, { error: 'Niet gevonden' });
+          if (!ik.beheer && pot.regels[i].door !== ik.id) return json(res, 403, { error: 'Je kunt alleen je eigen invoer wissen.' });
+          pot.regels.splice(i, 1);
+        } else if (b.k === 'itemadd') {
+          const n = str(b.n, 60), g = str(b.g, 40) || 'Overig'; if (!n) return json(res, 400, { error: 'Leeg' });
+          if (pot.items.length >= 200) return json(res, 400, { error: 'De lijst is vol' });
+          if (!pot.items.some(x => x.n.toLowerCase() === n.toLowerCase())) pot.items.push({ id: 'i' + Date.now(), n, g, aan: true, door: ik.id });
+        } else if ((b.k === 'itemtog' || b.k === 'itemdel') && ik.beheer) {
+          const i = pot.items.findIndex(x => x.id === b.id); if (i < 0) return json(res, 404, { error: 'Niet gevonden' });
+          if (b.k === 'itemdel') pot.items.splice(i, 1); else pot.items[i].aan = !pot.items[i].aan;
+        } else if (b.k === 'instel' && ik.beheer) {
+          pot.maand = Math.max(0, Math.min(100000, Math.round(+b.maand || 0)));
+          const deel = {}; for (const x of dn) { const v = +((b.deel || {})[x.id]); if (isFinite(v) && v >= 0 && v <= 10) deel[x.id] = Math.round(v * 10) / 10; }
+          pot.deel = deel;
+        } else return json(res, 403, { error: 'Geen toegang' });
+        kvPut('pot', pot);
+      }
+      const namen = Object.fromEntries(potDeelnemers(pot).map(x => [x.id, x.n]));
+      return json(res, 200, { ik: ik.id, beheer: ik.beheer, maand: pot.maand || 0, items: pot.items, stand: potStand(pot),
+        regels: pot.regels.slice(-400).reverse().map(r => ({ ...r, wn: r.w === 'pot' ? 'Uit het potje' : (namen[r.w] || r.w), doorn: namen[r.door] || r.door, mag: ik.beheer || r.door === ik.id })) });
+    }
     if (p === '/api/kerst' || p === '/api/admin/kerst') {
       const s = session(req);
       if (!s) return json(res, 401, { error: 'Niet ingelogd' });
