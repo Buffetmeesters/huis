@@ -514,6 +514,11 @@ function potLaad() {
     if (!p.afspraak) { p.afspraak = {}; if (p.maand) for (const x of potDeelnemers(p)) p.afspraak[x.id] = { b: p.maand, per: 'maand', van: today().slice(0, 8) + '01' }; }
     delete p.maand; p.v2 = 1; kvPut('pot', p);
   }
+  if (!p.v3) {   // koppel standaard aan; afspraak van Joshua wordt die van het koppel
+    p.koppel = true; p.afspraak = p.afspraak || {};
+    const a = p.afspraak.Joshua || p.afspraak.Lorenzo; if (a && !p.afspraak.koppel) p.afspraak.koppel = a;
+    delete p.afspraak.Joshua; delete p.afspraak.Lorenzo; p.v3 = 1; kvPut('pot', p);
+  }
   return p;
 }
 const POT_NIET = 'Eigen eten, snacks en alcohol, persoonlijke verzorging (shampoo, tandpasta, deodorant, scheerspullen), eigen wasmiddel en medicijnen. Die betaalt ieder zelf.';
@@ -542,10 +547,12 @@ function potIk(s) {
   const g = findGuest(s.ref); if (!g || expired(g) || !(g.mod || {}).pot) return null;
   return { id: 'g:' + g.id, beheer: false, n: g.n };
 }
+// Joshua en Lorenzo als één koppel (wens Joshua 19 december): wie van de twee betaalt maakt niet uit.
+const potWie = (p, w) => p.koppel && OWNERS.includes(w) ? 'koppel' : w;
 function potDeelnemers(p) {
-  const d = loadData() || {}, l = OWNERS.map(n => ({ id: n, n }));
+  const d = loadData() || {}, l = p.koppel ? [{ id: 'koppel', n: OWNERS.join(' en ') }] : OWNERS.map(n => ({ id: n, n }));
   for (const g of (d.guests || [])) if ((g.mod || {}).pot || (p.regels || []).some(r => r.w === 'g:' + g.id)) l.push({ id: 'g:' + g.id, n: g.n });
-  return l.map(x => ({ ...x, deel: p.deel[x.id] != null ? p.deel[x.id] : 1 }));
+  return l.map(x => ({ ...x, deel: p.deel[x.id] != null ? p.deel[x.id] : x.id === 'koppel' ? 2 : 1 }));
 }
 function potStand(p) {
   const dn = potDeelnemers(p), totDeel = dn.reduce((a, x) => a + x.deel, 0) || 1;
@@ -554,12 +561,12 @@ function potStand(p) {
   const uitPot = (p.regels || []).filter(r => r.soort === 'uitgave' && r.w === 'pot').reduce((a, r) => a + r.b, 0);
   const mo = today().slice(0, 7);
   const per = dn.map(x => {
-    const ingelegd = (p.regels || []).filter(r => r.w === x.id).reduce((a, r) => a + r.b, 0);   // inleg + zelf voorgeschoten uitgaven
+    const ingelegd = (p.regels || []).filter(r => potWie(p, r.w) === x.id).reduce((a, r) => a + r.b, 0);   // inleg + zelf voorgeschoten uitgaven
     const aandeel = Math.round(uit * x.deel / totDeel);
-    const maand = (p.regels || []).filter(r => r.w === x.id && r.soort === 'inleg' && r.d.startsWith(mo)).reduce((a, r) => a + r.b, 0);
+    const maand = (p.regels || []).filter(r => potWie(p, r.w) === x.id && r.soort === 'inleg' && r.d.startsWith(mo)).reduce((a, r) => a + r.b, 0);
     const a = (p.afspraak || {})[x.id]; let afspraak = null;
     if (a && a.b > 0 && POT_PER[a.per]) {
-      const pr = potPeriode(a.van, a.per, today()), inl = (p.regels || []).filter(r => r.w === x.id && r.soort === 'inleg');
+      const pr = potPeriode(a.van, a.per, today()), inl = (p.regels || []).filter(r => potWie(p, r.w) === x.id && r.soort === 'inleg');
       const sinds = inl.filter(r => r.d >= a.van).reduce((s, r) => s + r.b, 0), dezePer = inl.filter(r => r.d >= pr.start && r.d <= pr.eind).reduce((s, r) => s + r.b, 0);
       afspraak = { b: a.b, per: a.per, tekst: POT_PER[a.per], van: a.van, start: pr.start, eind: pr.eind, deze: dezePer, verwacht: pr.k * a.b, sinds, verschil: sinds - pr.k * a.b };
     }
@@ -1380,7 +1387,9 @@ http.createServer(async (req, res) => {
           if (!(bedrag >= 1 && bedrag <= 100000)) return json(res, 400, { error: 'Vul een bedrag in tussen € 0,01 en € 1.000.' });
           const d = /^\d{4}-\d{2}-\d{2}$/.test(b.d || '') && b.d <= today() && b.d >= '2024-01-01' ? b.d : today();
           let w = String(b.w || '');
+          if (w === 'koppel' && ik.beheer) w = ik.id;
           if (soort === 'uitgave' && w === 'pot') { /* uit het potje betaald */ }
+          else if (ik.beheer && OWNERS.includes(w)) { /* Joshua of Lorenzo */ }
           else if (!dn.some(x => x.id === w)) w = ik.id;
           if (!ik.beheer && w !== ik.id && !(soort === 'uitgave' && w === 'pot')) return json(res, 403, { error: 'Je kunt alleen voor jezelf iets invoeren.' });
           const o = str(b.o, 120) || (soort === 'inleg' ? 'Inleg' : '');
@@ -1408,17 +1417,18 @@ http.createServer(async (req, res) => {
           const i = pot.items.findIndex(x => x.id === b.id); if (i < 0) return json(res, 404, { error: 'Niet gevonden' });
           if (b.k === 'itemdel') pot.items.splice(i, 1); else pot.items[i].aan = !pot.items[i].aan;
         } else if (b.k === 'instel' && ik.beheer) {
+          if (typeof b.koppel === 'boolean' && b.koppel !== !!pot.koppel) pot.koppel = b.koppel; else {
           const af = {}; for (const x of dn) { const v = (b.afspraak || {})[x.id] || {}, bb = Math.max(0, Math.min(100000, Math.round(+v.b || 0)));
             if (bb > 0 && POT_PER[v.per]) af[x.id] = { b: bb, per: v.per, van: /^\d{4}-\d{2}-\d{2}$/.test(v.van || '') ? v.van : today() }; }
           pot.afspraak = af;
           if (typeof b.niet === 'string') pot.niet = str(b.niet, 600);
           const deel = {}; for (const x of dn) { const v = +((b.deel || {})[x.id]); if (isFinite(v) && v >= 0 && v <= 10) deel[x.id] = Math.round(v * 10) / 10; }
-          pot.deel = deel;
+          pot.deel = deel; }
         } else return json(res, 403, { error: 'Geen toegang' });
         kvPut('pot', pot);
       }
-      const namen = Object.fromEntries(potDeelnemers(pot).map(x => [x.id, x.n]));
-      return json(res, 200, { ik: ik.id, beheer: ik.beheer, niet: pot.niet == null ? POT_NIET : pot.niet, items: pot.items, stand: potStand(pot),
+      const namen = Object.fromEntries([...OWNERS.map(n => [n, n]), ...potDeelnemers(pot).map(x => [x.id, x.n])]);
+      return json(res, 200, { ik: potWie(pot, ik.id), koppel: !!pot.koppel, beheer: ik.beheer, niet: pot.niet == null ? POT_NIET : pot.niet, items: pot.items, stand: potStand(pot),
         regels: pot.regels.slice(-400).reverse().map(r => ({ ...r, wn: r.w === 'pot' ? 'Uit het potje' : (namen[r.w] || r.w), doorn: namen[r.door] || r.door, mag: ik.beheer || r.door === ik.id, magbon: ik.beheer || r.door === ik.id || r.w === ik.id })) });
     }
     if (p === '/api/kerst' || p === '/api/admin/kerst') {
