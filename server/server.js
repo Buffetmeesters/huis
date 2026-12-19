@@ -545,6 +545,17 @@ function haCfg() { const r = q.get.get('ha'); const c = r ? JSON.parse(r.v) : nu
 // Deurbel: kijkt in HomeAssistant of de deurbel is ingedrukt (event- of binary_sensor-entiteit)
 const bell = { n: 0, at: 0, ent: '', last: null, seen: undefined, err: '', log: (() => { try { const r = q.get.get('bellog'); return r ? JSON.parse(r.v) : []; } catch { return []; } })() };
 function bellCfg() { const r = q.get.get('bell'); try { return r ? JSON.parse(r.v) : {}; } catch { return {}; } }
+// Omroepen: boxen die zachter staan dan het omroepvolume (kv 'omroep', 0 = uit) gaan even harder en daarna terug.
+const omroepVol = () => { const v = +((kvGet('omroep') || {}).vol); return v > 0 && v <= 100 ? v / 100 : 0; };
+async function haSpeakAll(cfg, all, pick, targets, message) {
+  const vol = omroepVol(), terug = [];
+  if (vol) for (const t of targets) {
+    const st = (all || []).find(e => e.entity_id === t), cur = st && st.attributes && st.attributes.volume_level;
+    if (typeof cur === 'number' && cur < vol - 0.01) { await haCall(cfg, '/api/services/media_player/volume_set', { entity_id: t, volume_level: vol }).catch(() => {}); terug.push([t, cur]); }
+  }
+  for (const t of targets) await haCall(cfg, '/api/services/tts/speak', { entity_id: pick, media_player_entity_id: t, message, language: 'nl' });
+  if (terug.length) setTimeout(() => { for (const [t, cur] of terug) haCall(cfg, '/api/services/media_player/volume_set', { entity_id: t, volume_level: cur }).catch(() => {}); }, Math.min(60000, 6000 + String(message).length * 90));
+}
 let bellSaid = 0;
 async function bellSay(cfg) {
   if (bellCfg().say === false || Date.now() - bellSaid < 20000) return;
@@ -554,7 +565,7 @@ async function bellSay(cfg) {
   const targets = mp.some(id => spf[id] != null) ? mp.filter(id => spf[id] != null) : mp;
   const tts = all.map(e => e.entity_id).filter(id => id.startsWith('tts.')), pick = tts.find(id => id.includes('google')) || tts[0];
   if (!pick || !targets.length) return;
-  for (const t of targets) await haCall(cfg, '/api/services/tts/speak', { entity_id: pick, media_player_entity_id: t, message: 'Er wordt aangebeld bij de voordeur.', language: 'nl' }).catch(() => {});
+  await haSpeakAll(cfg, all, pick, targets, 'Er wordt aangebeld bij de voordeur.').catch(() => {});
 }
 async function bellTick() {
   const cfg = haCfg(); if (!cfg) { bell.err = 'Home Assistant is niet gekoppeld'; return; }
@@ -1307,6 +1318,11 @@ http.createServer(async (req, res) => {
     }
     // Kerstverlichting (13 december 2026, wens Joshua): Tuya-stekkers als één groep "Kerst".
     // Beheer kiest de stekkers in Admin (kv `kerst`); eigenaren en gasten met lampen (ook tablets) mogen bedienen.
+    if (p === '/api/omroep') {
+      const s = session(req); if (!s || s.role !== 'owner') return json(res, 403, { error: 'Alleen Joshua en Lorenzo' });
+      if (req.method === 'PUT') { const b = JSON.parse(await body(req)); const v = Math.round(+b.vol || 0); kvPut('omroep', { vol: v >= 1 && v <= 100 ? v : 0 }); }
+      return json(res, 200, { vol: Math.round(omroepVol() * 100) });
+    }
     if (p === '/api/pot') {
       const s = session(req), ik = potIk(s);
       if (!ik) return json(res, 403, { error: 'Geen toegang tot het huishoudpotje' });
@@ -1482,7 +1498,7 @@ http.createServer(async (req, res) => {
         const all = await r.json(); const tts = all.map(e => e.entity_id).filter(id => id.startsWith('tts.'));
         const pick = tts.find(id => id.includes('google')) || tts[0];
         if (!pick) return json(res, 400, { error: 'Geen spraakdienst in Home Assistant.' });
-        for (const t of targets) await haCall(cfg, '/api/services/tts/speak', { entity_id: pick, media_player_entity_id: t, message: String(ph.t).slice(0, 500), language: 'nl' });
+        await haSpeakAll(cfg, all, pick, targets, String(ph.t).slice(0, 500));
         return json(res, 200, { ok: true, speakers: targets.length });
       } catch (e) { return json(res, 502, { error: haErr(e) }); }
     }
@@ -1887,7 +1903,7 @@ http.createServer(async (req, res) => {
           const tts = all.map(e => e.entity_id).filter(id => id.startsWith('tts.'));
           const pick = tts.find(id => id.includes('google')) || tts[0];
           if (!pick) return json(res, 400, { error: 'Home Assistant heeft nog geen spraakdienst. Voeg de integratie “Google Translate text-to-speech” toe.' });
-          for (const t of targets) await haCall(cfg, '/api/services/tts/speak', { entity_id: pick, media_player_entity_id: t, message: text, language: 'nl' });
+          await haSpeakAll(cfg, all, pick, targets, text);
           return json(res, 200, { ok: true, speakers: targets.length });
         }
         if (p === '/api/ha/scenes') {

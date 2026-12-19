@@ -21,6 +21,7 @@ Verhuizing naar Frans Staelstraat 29, 5281 CW Boxtel op 1 december 2026: alle IP
 ## Belangrijke onderdelen in server.js
 - Helpers: session(), isAdmin(), OWNERS, kvGet/kvPut, haCfg()/haCall(). Nieuwe routes vóór het blok `/api/state/`.
 - AI-assistent: kv `ai` (sleutel, model, naam, alias, context, web), kv `aimem` (geheugen), tools server-side via de eigen API met de cookie van de gebruiker, bevestigingsknop alleen bij schrijfacties (boodschappen); lampen en omroepen direct.
+- Omroepen (19 december 2026): kv `omroep` {vol 0–100, 0 = uit}, route `/api/omroep` (eigenaren), schuif bij Snelle zinnen. `haSpeakAll()` zet boxen die zachter staan even op dat volume en daarna terug (snelle zinnen, Google Assistent-kaart, Fixie, deurbel). Het dashboard tekent niet opnieuw terwijl iemand typt (`typing()`, `S.rPend`, na focusout alsnog).
 - Deurbel: `bellTick` kijkt elke 3 s naar de Hue-deurbelentiteit (automatisch gevonden, Admin, Deurbel), banner op open schermen en omroep via tts.
 - Bovenste kaart (`skyHTML` in index.html): canvas-effecten via `fxList`/`fxLoop` voor weer (regen, onweer, sneeuw, mist), seizoen (bladeren, bloesem, sterren 's nachts) en feestdagen (Kerst, Oud en nieuw, Halloween, Sinterklaas, Koningsdag/Carnaval, Pasen). Uit bij "minder beweging"; in Admin per groep (weer, seizoen, feest) aan/uit te zetten (kv `fx`, route `/api/admin/fx`, `ME.fx`). Het weer ververst elke 15 minuten.
 - Back-upbewaking: `backup.sh`/`update.sh` schrijven `data/status/`; route `/api/admin/status`, kaart in Admin, melding via HA (`kv bkn`).
