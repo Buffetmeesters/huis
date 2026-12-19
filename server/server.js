@@ -873,7 +873,9 @@ http.createServer(async (req, res) => {
       const s = session(req);
       const tablet = /(?:^|;\s*)kiosk=1(?:;|$)/.test(req.headers.cookie || '');
       const tabAcc = s && s.role === 'guest' && (findGuest(s.ref) || {}).tablet;
-      if (!s || !(s.role === 'owner' || (s.role === 'guest' && (tablet || tabAcc) && thuisNet(req)))) return json(res, 403, { error: 'Camera’s zijn alleen op de tablets thuis te zien' });
+      // Sinds 19 december (keuze Joshua): gasten met module 'cam' (eerst Dennis) zien de camera's overal, net als de eigenaren.
+      const gCam = s && s.role === 'guest' && !!(((findGuest(s.ref) || {}).mod || {}).cam);
+      if (!s || !(s.role === 'owner' || gCam || (s.role === 'guest' && (tablet || tabAcc) && thuisNet(req)))) return json(res, 403, { error: 'Camera’s zijn alleen op de tablets thuis te zien' });
       const cfg = haCfg(); if (!cfg) return json(res, 503, { error: 'Home Assistant is niet gekoppeld' });
       if (p === '/api/camera') {
         try {
