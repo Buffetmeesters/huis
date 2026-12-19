@@ -576,9 +576,9 @@ function potStand(p0) {
     const a = (p.afspraak || {})[x.id]; let afspraak = null;
     if (a && a.b > 0 && POT_PER[a.per]) {
       const pr = potPeriode(a.van, a.per, today()), alle = (p.regels || []).filter(r => potWie(p, r.w) === x.id && r.soort === 'inleg'), inl = alle.filter(r => !r.extra);
-      const extra = alle.filter(r => r.extra && r.d >= a.van).reduce((s, r) => s + r.b, 0);
+      const extra = alle.filter(r => r.extra && r.d >= a.van).reduce((s, r) => s + r.b, 0);   // extra: telt mee voor voor/achter, apart getoond
       const sinds = inl.filter(r => r.d >= a.van).reduce((s, r) => s + r.b, 0), dezePer = inl.filter(r => r.d >= pr.start && r.d <= pr.eind).reduce((s, r) => s + r.b, 0);
-      afspraak = { b: a.b, per: a.per, tekst: POT_PER[a.per], van: a.van, start: pr.start, eind: pr.eind, deze: dezePer, verwacht: pr.k * a.b, sinds, verschil: sinds - pr.k * a.b, extra };
+      afspraak = { b: a.b, per: a.per, tekst: POT_PER[a.per], van: a.van, start: pr.start, eind: pr.eind, deze: dezePer, verwacht: pr.k * a.b, sinds: sinds + extra, verschil: sinds + extra - pr.k * a.b, extra };
     }
     return { ...x, ingelegd, aandeel, saldo: ingelegd - aandeel, deze_maand: maand, afspraak };
   });
