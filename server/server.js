@@ -277,6 +277,11 @@ function aiTools(s) {
     { name: 'zet_lamp', description: 'Zet een lamp aan of uit, direct (zonder bevestiging). Gebruik room en i uit lees_lampen; roep het per lamp aan als er meer lampen bij horen.', input_schema: { type: 'object', properties: { room: { type: 'string' }, i: { type: 'integer' }, aan: { type: 'boolean' }, helderheid: { type: 'integer', description: '1-100, optioneel' } }, required: ['room', 'i', 'aan'] } },
     { name: 'zet_kerst', description: 'Zet de kerstverlichting (alle kerststekkers samen) aan of uit, direct (zonder bevestiging).', input_schema: { type: 'object', properties: { aan: { type: 'boolean' } }, required: ['aan'] } }
   ];
+  const gRec = s.role === 'guest' && !!(((findGuest(s.ref) || {}).mod || {}).recept);
+  if (gRec) {
+    t.push({ name: 'lees_recept', description: 'Leest een recept (ingrediënten en bereiding) op naam.', input_schema: { type: 'object', properties: { naam: { type: 'string' } }, required: ['naam'] } });
+    t.push({ name: 'zoek_recepten', description: 'Zoekt recepten op naam, ingrediënt, categorie of label (bijvoorbeeld "wat kan ik maken met kip").', input_schema: { type: 'object', properties: { zoek: { type: 'string' } }, required: ['zoek'] } });
+  }
   if (s.role === 'owner') {
     t.push({ name: 'lees_recept', description: 'Leest een recept (ingrediënten en bereiding) op naam.', input_schema: { type: 'object', properties: { naam: { type: 'string' } }, required: ['naam'] } });
     t.push({ name: 'zoek_recepten', description: 'Zoekt recepten op naam, ingrediënt, categorie of label (bijvoorbeeld "wat kan ik maken met kip").', input_schema: { type: 'object', properties: { zoek: { type: 'string' } }, required: ['zoek'] } });
@@ -656,7 +661,8 @@ function filterForGuest(d, gid) {
   const m = (g && g.mod) || {};
   out.tasks = m.taken ? (d.tasks || []) : []; out.shop = (m.shop || m.shopadd) ? (d.shop || []) : []; out.afval = m.afval ? (d.afval || []) : [];
   out.phr = (d.phr || []).map((p, i) => ({ t: p.t, i, id: p.id })).filter(p => p.id && ((g && g.ph) || []).includes(p.id)); delete out.spf; delete out.spl;
-  out.log = []; out.recipes = []; out.events = []; out.paid = {};
+  out.log = []; out.events = []; out.paid = {};
+  out.recipes = m.recept ? (d.recipes || []) : []; if (!m.recept) delete out.rcat;   // module Recepten: lezen, toevoegen en aanpassen (niet wissen)
   return out;
 }
 
@@ -1206,6 +1212,24 @@ http.createServer(async (req, res) => {
       } else if (b.k === 'notedel' && m.note) {
         const i = (d.notes || []).findIndex(n => n.id === b.id && n.gast === g.id); if (i < 0) return json(res, 404, { error: 'Niet gevonden' });
         d.notes.splice(i, 1);
+      } else if ((b.k === 'recadd' || b.k === 'recsave') && m.recept) {
+        const r = b.r || {}, str = (x, n) => String(x == null ? '' : x).trim().slice(0, n), num = x => Math.max(0, Math.min(10000, Math.round(+x || 0)));
+        const n = str(r.n, 120); if (!n) return json(res, 400, { error: 'Geef het recept een naam.' });
+        d.recipes = d.recipes || []; const cats = d.rcat || [];
+        const rec = { n, m: num(r.m), k: num(r.k), p: num(r.p), t: (Array.isArray(r.t) ? r.t : []).map(x => str(x, 40)).filter(Boolean).slice(0, 12), d: str(r.d, 10000), i: str(r.i, 10000), s: str(r.s, 20000), c: cats.includes(r.c) ? r.c : (cats[0] || ''), sc: str(r.sc, 60) };
+        if (typeof r.img === 'string') {
+          if (r.img === '') rec.img = '';
+          else if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.img) && r.img.length < 4e6) rec.img = r.img;
+          else return json(res, 400, { error: 'Deze foto kan niet worden opgeslagen.' });
+        }
+        if (b.k === 'recadd') {
+          if (d.recipes.length >= 500) return json(res, 400, { error: 'Er staan al te veel recepten.' });
+          d.recipes.push({ ...rec, img: rec.img || '', by: g.n });
+        } else {
+          const i = Number.isInteger(b.i) ? b.i : -1, oud = d.recipes[i];
+          if (!oud || oud.n !== str(b.on, 120)) return json(res, 409, { error: 'Dit recept is intussen gewijzigd. Ververs de pagina en probeer het opnieuw.' });
+          Object.assign(oud, rec, { door: g.n });
+        }
       } else if (b.k === 'afval' && m.afval) {
         const e = (d.afval || []).find(x => x.t === b.t && x.d === b.d); if (!e) return json(res, 404, { error: 'Niet gevonden' });
         if (!e.by) e.by = g.n; else if (e.by === g.n) delete e.by; else return json(res, 403, { error: 'Alleen jezelf terugzetten' });
