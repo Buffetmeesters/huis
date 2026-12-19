@@ -576,7 +576,8 @@ function potStand(p0) {
     const a = (p.afspraak || {})[x.id]; let afspraak = null;
     if (a && a.b > 0 && POT_PER[a.per]) {
       // Per periode: haal je de afspraak niet, dan sta je achter. Meer inleggen is extra en telt niet door naar volgende periodes.
-      const pr = potPeriode(a.van, a.per, today()), inl = (p.regels || []).filter(r => potWie(p, r.w) === x.id && r.soort === 'inleg');
+      const pr = potPeriode(a.van, a.per, today()), inl = (p.regels || []).filter(r => potWie(p, r.w) === x.id && r.soort === 'inleg' && !r.extra);   // gemarkeerd als extra: bovenop de afspraak
+      const bovenop = (p.regels || []).filter(r => potWie(p, r.w) === x.id && r.soort === 'inleg' && r.extra && r.d >= pr.start && r.d <= pr.eind).reduce((t, r) => t + r.b, 0);
       const somIn = (st, en) => inl.filter(r => r.d >= st && r.d <= en).reduce((t, r) => t + r.b, 0);
       let achter = 0, st = a.van;
       for (let k = 0; k < pr.k && k < 600; k++) {
@@ -584,7 +585,7 @@ function potStand(p0) {
         achter += Math.max(0, a.b - somIn(st, dPlus(vol, -1))); st = vol;
       }
       const deze = somIn(pr.start, pr.eind);
-      afspraak = { b: a.b, per: a.per, tekst: POT_PER[a.per], van: a.van, start: pr.start, eind: pr.eind, deze, achter, extra: Math.max(0, deze - a.b), verschil: -achter };
+      afspraak = { b: a.b, per: a.per, tekst: POT_PER[a.per], van: a.van, start: pr.start, eind: pr.eind, deze, achter, extra: Math.max(0, deze - a.b) + bovenop, verschil: -achter };
     }
     return { ...x, ingelegd, aandeel, saldo: ingelegd - aandeel, deze_maand: maand, afspraak };
   });
