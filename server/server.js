@@ -541,6 +541,12 @@ function potBonOk(x) {
   const v = String(x || '');
   return /^data:(image\/(jpeg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 7.5e6 ? v : null;
 }
+// Wie draagt een uitgave? '' = verdeeld, '-' = niemand (alleen ter info, zelf betaald), anders een deelnemer.
+function potVoor(v, soort, w, dn) {
+  v = String(v || ''); if (!v || soort !== 'uitgave') return { set: {} };
+  if (v === '-') return w === 'pot' ? { fout: 'Iets uit het potje telt altijd mee.' } : { set: { nd: 1 } };
+  return dn.some(x => x.id === v) ? { set: { voor: v } } : { fout: 'Onbekende deelnemer' };
+}
 function potIk(s) {
   if (!s) return null;
   if (s.role === 'owner') return { id: s.ref === 'Admin' ? 'Joshua' : s.ref, beheer: true };
@@ -559,11 +565,13 @@ function potStand(p0) {
   const dn = potDeelnemers(p), totDeel = dn.reduce((a, x) => a + x.deel, 0) || 1;
   const uit = (p.regels || []).filter(r => r.soort === 'uitgave').reduce((a, r) => a + r.b, 0);
   const inleg = (p.regels || []).filter(r => r.soort === 'inleg').reduce((a, r) => a + r.b, 0);
+  const ids = new Set(dn.map(x => x.id)), uitDeel = (p.regels || []).filter(r => r.soort === 'uitgave' && !(r.voor && ids.has(potWie(p, r.voor)))).reduce((a, r) => a + r.b, 0);
   const uitPot = (p.regels || []).filter(r => r.soort === 'uitgave' && r.w === 'pot').reduce((a, r) => a + r.b, 0);
   const mo = today().slice(0, 7);
   const per = dn.map(x => {
     const ingelegd = (p.regels || []).filter(r => potWie(p, r.w) === x.id).reduce((a, r) => a + r.b, 0);   // inleg + zelf voorgeschoten uitgaven
-    const aandeel = Math.round(uit * x.deel / totDeel);
+    // uitgaven met 'voor' komen helemaal voor rekening van die deelnemer; de rest wordt verdeeld naar deel
+    const aandeel = Math.round(uitDeel * x.deel / totDeel) + (p.regels || []).filter(r => r.soort === 'uitgave' && r.voor && potWie(p, r.voor) === x.id).reduce((a, r) => a + r.b, 0);
     const maand = (p.regels || []).filter(r => potWie(p, r.w) === x.id && r.soort === 'inleg' && r.d.startsWith(mo)).reduce((a, r) => a + r.b, 0);
     const a = (p.afspraak || {})[x.id]; let afspraak = null;
     if (a && a.b > 0 && POT_PER[a.per]) {
@@ -1398,17 +1406,18 @@ http.createServer(async (req, res) => {
           const bon = potBonOk(b.bon); if (b.bon && !bon) return json(res, 400, { error: 'Het bonnetje is geen foto of PDF, of is te groot (maximaal ongeveer 5 MB).' });
           const rid = 'r' + Date.now() + crypto.randomBytes(2).toString('hex');
           if (bon) kvPut('potbon:' + rid, bon);
-          if (b.nd && soort === 'uitgave' && w === 'pot') return json(res, 400, { error: 'Iets uit het potje kan niet buiten de verdeling vallen.' });
-          pot.regels.push({ id: rid, soort, b: bedrag, o, d, w, door: ik.id, t: Date.now(), ...(bon ? { bon: 1 } : {}), ...(b.nd && soort === 'uitgave' ? { nd: 1 } : {}) });
+          const vr = potVoor(b.voor, soort, w, dn); if (vr.fout) return json(res, 400, { error: vr.fout });
+          pot.regels.push({ id: rid, soort, b: bedrag, o, d, w, door: ik.id, t: Date.now(), ...(bon ? { bon: 1 } : {}), ...vr.set });
           if (pot.regels.length > 3000) pot.regels.splice(0, pot.regels.length - 3000);
         } else if (b.k === 'regeldel') {
           const i = pot.regels.findIndex(r => r.id === b.id); if (i < 0) return json(res, 404, { error: 'Niet gevonden' });
           if (!ik.beheer && pot.regels[i].door !== ik.id) return json(res, 403, { error: 'Je kunt alleen je eigen invoer wissen.' });
           if (pot.regels[i].bon) try { kvDel('potbon:' + pot.regels[i].id); } catch {}
           pot.regels.splice(i, 1);
-        } else if (b.k === 'nd' && ik.beheer) {
-          const r = pot.regels.find(r => r.id === b.id); if (!r || r.soort !== 'uitgave' || r.w === 'pot') return json(res, 400, { error: 'Alleen voor uitgaven die iemand zelf betaalde.' });
-          if (r.nd) delete r.nd; else r.nd = 1;
+        } else if (b.k === 'voor' && ik.beheer) {
+          const r = pot.regels.find(r => r.id === b.id); if (!r) return json(res, 404, { error: 'Niet gevonden' });
+          const vr = potVoor(b.voor, r.soort, r.w, dn); if (vr.fout) return json(res, 400, { error: vr.fout });
+          delete r.nd; delete r.voor; Object.assign(r, vr.set);
         } else if (b.k === 'bon' || b.k === 'bondel') {
           const r = pot.regels.find(r => r.id === b.id); if (!r) return json(res, 404, { error: 'Niet gevonden' });
           if (!ik.beheer && r.door !== ik.id && r.w !== ik.id) return json(res, 403, { error: 'Je kunt alleen bij je eigen invoer een bonnetje zetten.' });
